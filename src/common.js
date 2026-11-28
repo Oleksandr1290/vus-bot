@@ -482,22 +482,21 @@ export async function removeFromChannel(env, ad) {
 }
 
 // Checks that published ads still exist in the channel (a post deleted there by hand is invisible to the bot).
-// A silent forward to the admin channel answers "not found" for a deleted post; the copy is removed at once.
+// Silent check: the bot "re-sets" the same buttons on its own post. Nothing is sent anywhere, nobody is notified.
+// Telegram answers "not modified" for a live post and "not found" for a deleted one. Each ad is checked about once an hour.
 export async function checkChannelAds(env, limit = 10) {
-  if (!env.ADMIN_CHAT_ID) return 0;
   const { results } = await env.DB.prepare(
-    "SELECT * FROM ads WHERE status = 'published' AND channel_msg_ids != '[]' ORDER BY COALESCE(checked_at, 0) LIMIT ?"
-  ).bind(limit).all();
+    "SELECT * FROM ads WHERE status = 'published' AND channel_msg_ids != '[]' AND COALESCE(checked_at, 0) < ? ORDER BY COALESCE(checked_at, 0) LIMIT ?"
+  ).bind(now() - 3600, limit).all();
   let gone = 0;
   for (const ad of results) {
     const ids = JSON.parse(ad.channel_msg_ids || '[]');
-    let alive = false, unknown = false;
-    for (const id of ids) {
-      const r = await tg(env, 'forwardMessage', { chat_id: env.ADMIN_CHAT_ID, from_chat_id: env.CHANNEL_ID, message_id: id, disable_notification: true });
-      if (r.ok) { alive = true; await tg(env, 'deleteMessage', { chat_id: env.ADMIN_CHAT_ID, message_id: r.result.message_id }); break; }
-      if (!/not found|MESSAGE_ID_INVALID|message to forward/i.test(r.description || '')) unknown = true;
-    }
-    if (!alive && !unknown) {
+    const msgId = ad.channel_kind === 'mixed' ? ids[ids.length - 1] : ids[0];
+    const markup = ad.channel_kind === 'album' ? { inline_keyboard: [] } : channelKeyboard(env, ad.id);
+    const r = await tg(env, 'editMessageReplyMarkup', { chat_id: env.CHANNEL_ID, message_id: msgId, reply_markup: markup });
+    const d = r.description || '';
+    const isGone = !r.ok && /message to edit not found|MESSAGE_ID_INVALID/i.test(d);
+    if (isGone) {
       await env.DB.prepare("UPDATE ads SET status = 'deleted', checked_at = ? WHERE id = ?").bind(now(), ad.id).run();
       await logEvent(env, 'ad_gone', ad.user_id, String(ad.id));
       gone++;

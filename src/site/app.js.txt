@@ -314,7 +314,7 @@ function openCab() {
     if (!my) body = '<p class="sub">…</p>';
     else if (state.cabTab === 'ads') {
       body = my.ads.length ? my.ads.map(function (a) {
-        return '<div class="my"><div class="my-top"><div><h4>' + esc(a.title) + '</h4><p class="sm">№' + a.id + ' · ' + esc(catName(a.cat)) + (a.price ? ' · ' + esc(a.price) : '') + ' · ' + tr('views_clicks', { a: a.views, b: a.clicks }) + '</p></div>' + statusBadge(a) + '</div>' +
+        return '<div class="my"><div class="my-top"><div><h4>' + esc(a.title) + '</h4><p class="sm">#' + String(a.id).padStart(8, '0') + ' · ' + esc(catName(a.cat)) + (a.price ? ' · ' + esc(a.price) : '') + ' · ' + tr('views_clicks', { a: a.views, b: a.clicks }) + '</p></div>' + statusBadge(a) + '</div>' +
           (a.status === 'rejected' && a.reason ? '<p class="sm" style="margin-top:8px"><b>' + tr('rej_why') + '</b> ' + esc(tr('rj_' + a.reason)) + '</p>' : '') +
           '<div class="my-actions">' + myActions(a) + '</div></div>';
       }).join('') : '<p class="sub">—</p>';
