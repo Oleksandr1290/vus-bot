@@ -7,9 +7,12 @@ import {
   send, sendHtml, answer, whoName,
 } from './common.js';
 import { casBanned } from './guard.js';
+import { flagSuspect } from './protect.js';
 import { GUIDE, GUIDE_LABELS } from './guide.js';
 
-const CREDIT_AFTER = 3 * DAY;
+const CREDIT_AFTER = 7 * DAY;   // a friend counts after 7 days in the channel AND the group
+const KEEP_DAYS = 30;           // leaving within 30 days after that takes the +1 back
+const WEEKLY_CAP = 10;          // at most 10 counted friends a week per person
 const BANS_TO_BLOCK = 3;
 const TRACKS = ['admin', 'limits'];
 
@@ -147,6 +150,7 @@ export async function onChannelMember(env, upd) {
   if (joined) await logEvent(env, 'ch_join', u.id);
   if (left) {
     await logEvent(env, 'ch_leave', u.id);
+    await revokeOnLeave(env, u.id);
     // Left before being credited — the invite is lost.
     await env.DB.prepare("UPDATE referrals SET status = 'void' WHERE invitee_id = ? AND status = 'pending'").bind(u.id).run();
     return;
@@ -168,9 +172,27 @@ export async function onChannelMember(env, upd) {
   ).bind(ref.user_id, ref.track, u.id, now()).run();
   if (!r.meta || !r.meta.changes) return;
 
+  // Many people through one link in a day: quietly tell the owner (nothing changes for the people themselves).
+  const burst = await env.DB.prepare('SELECT COUNT(*) AS n FROM referrals WHERE inviter_id = ? AND joined_at > ?').bind(ref.user_id, now() - DAY).first();
+  if (burst.n === 6 || burst.n === 10 || burst.n === 20) {
+    await flagSuspect(env, ref.user_id, 'burst', `${burst.n} нових за посиланням за добу`, [], { urgent: burst.n >= 10 });
+  }
+
   const inviter = await getUser(env, ref.user_id);
   const L = (inviter && inviter.lang) || 'ua';
   await send(env, ref.user_id, t(L, 'ref_joined', { name: u.first_name || '', track: t(L, `ref_track_${ref.track}`) }));
+}
+
+// A counted friend who leaves the channel or the group within 30 days takes the +1 back.
+export async function revokeOnLeave(env, uid) {
+  await env.DB.prepare("UPDATE referrals SET status = 'void' WHERE invitee_id = ? AND status = 'pending'").bind(uid).run();
+  const r = await env.DB.prepare("SELECT * FROM referrals WHERE invitee_id = ? AND status = 'counted' AND counted_at > ?")
+    .bind(uid, now() - KEEP_DAYS * DAY).first();
+  if (!r) return;
+  await env.DB.prepare("UPDATE referrals SET status = 'revoked' WHERE id = ?").bind(r.id).run();
+  const u = await getUser(env, r.inviter_id);
+  const L = (u && u.lang) || 'ua';
+  await send(env, r.inviter_id, t(L, 'ref_minus_one', { track: t(L, `ref_track_${r.track}`), n: await refCount(env, r.inviter_id, r.track) }));
 }
 
 // Called when someone is banned: the people who invited them lose that invite.
@@ -197,12 +219,25 @@ export async function onInviteeBanned(env, uid) {
 export async function cronReferral(env) {
   const { results } = await env.DB.prepare("SELECT * FROM referrals WHERE status = 'pending' AND joined_at < ? LIMIT 200")
     .bind(now() - CREDIT_AFTER).all();
+  const gid = await groupId(env);
   for (const r of results) {
     const m = await tg(env, 'getChatMember', { chat_id: env.CHANNEL_ID, user_id: r.invitee_id });
     if (!m.ok || !inside(m.result)) {
       await env.DB.prepare("UPDATE referrals SET status = 'void' WHERE id = ?").bind(r.id).run();
       continue;
     }
+    // Must also be in the group; if not yet, wait (up to 30 days), then the invite is lost.
+    if (gid) {
+      const g = await tg(env, 'getChatMember', { chat_id: gid, user_id: r.invitee_id });
+      if (!g.ok || !inside(g.result)) {
+        if (r.joined_at < now() - KEEP_DAYS * DAY) await env.DB.prepare("UPDATE referrals SET status = 'void' WHERE id = ?").bind(r.id).run();
+        continue;
+      }
+    }
+    // Weekly cap: extra friends wait for next week instead of being lost.
+    const wk = await env.DB.prepare("SELECT COUNT(*) AS n FROM referrals WHERE inviter_id = ? AND status = 'counted' AND counted_at > ?")
+      .bind(r.inviter_id, now() - 7 * DAY).first();
+    if (wk.n >= WEEKLY_CAP) continue;
     const before = r.track === 'limits' ? await levelOf(env, r.inviter_id) : null;
     await env.DB.prepare("UPDATE referrals SET status = 'counted', counted_at = ? WHERE id = ?").bind(now(), r.id).run();
     const u = await getUser(env, r.inviter_id);

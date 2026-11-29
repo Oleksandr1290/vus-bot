@@ -5,6 +5,7 @@ import {
   tg, esc, now, DAY, kyivDate, getSetting, setSetting, getCfg, groupId,
   isStaffId, logAction, logEvent, send, sendHtml, userLabel,
 } from './common.js';
+import { flagSuspect } from './protect.js';
 
 // Models: the first is tried first; the second is a fallback if the first is unavailable.
 const MODELS = ['@cf/google/gemma-4-26b-a4b-it', '@cf/zai-org/glm-4.7-flash', '@cf/meta/llama-4-scout-17b-16e-instruct'];
@@ -24,7 +25,7 @@ const PRICE_RE = /\d[\d\s.,]*\s?(?:грн|uah|₴|€|eur|євро|евро|\$|u
 const WORDS_RE = /пиш(?:іть|ите|и)|звертай|обращай|телефонуй|звони|пропоную|предлагаю|послуг|услуг|ваканс|потрібн[іа] (?:працівник|люди)|требуются|заробі|зарабо|доставк|продам|продаю|куплю|оренд|аренд|здам|сдаю|сдам|знижк|скидк|акці|акци|бонус|підписуйт|подписывайт|переходь|переходи|мій канал|мой канал|instagram|інстаграм|инстаграм|viber|вайбер|whatsapp|ватсап|tiktok|тікток|запис|манікюр|маникюр|ремонт|перевез|кредит|займ|позик/i;
 const EMOJI_RE = /\p{Extended_Pictographic}/gu;
 
-export function suspicion(msg, isNewcomer) {
+export function suspicion(msg, isNewcomer, isFirst = false) {
   const text = msg.text || msg.caption || '';
   if (text.length < 15) return null;
   if (text.length > 300) return 'довгий текст';
@@ -35,6 +36,7 @@ export function suspicion(msg, isNewcomer) {
   if (PRICE_RE.test(text)) return 'ціна';
   if (WORDS_RE.test(text)) return 'рекламні слова';
   if (isNewcomer && text.length > 80) return 'новачок';
+  if (isFirst && text.length > 80) return 'перше повідомлення';
   return null;
 }
 
@@ -164,8 +166,17 @@ export async function aiModerate(env, msg, punish) {
 
   const joined = await env.DB.prepare("SELECT MAX(created_at) AS t FROM events WHERE type = 'gr_join' AND user_id = ?").bind(msg.from.id).first();
   const isNewcomer = joined && joined.t && joined.t > now() - 3 * DAY;
-  const why = suspicion(msg, isNewcomer);
+  const first = await env.DB.prepare('SELECT COALESCE(SUM(msgs), 0) AS n FROM member_days WHERE user_id = ?').bind(msg.from.id).first();
+  const why = suspicion(msg, isNewcomer, first.n <= 1);
   if (!why) return false;
+
+  // One person can't burn the shared daily AI quota: at most 5 checks an hour (stop words still work).
+  const mine = await env.DB.prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'ai_check' AND user_id = ? AND created_at > ?").bind(msg.from.id, now() - 3600).first();
+  if (mine.n >= 5) {
+    if (mine.n === 5) await flagSuspect(env, msg.from.id, 'ai_flood', 'понад 5 підозрілих повідомлень за годину');
+    await logEvent(env, 'ai_check', msg.from.id, 'limit');
+    return false;
+  }
 
   const text = msg.text || msg.caption || '';
   const v = await classify(env, text);

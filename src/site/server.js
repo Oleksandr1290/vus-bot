@@ -92,7 +92,8 @@ export async function handleSite(request, env, ctx) {
     const u = await currentUser(env, request);
     if (!u || !u.isOwner) return html(adPage(env, { lang, ad: null, donate }), 404);
     const adId = Number(url.searchParams.get('ad')) || null;
-    return html(adminPage(env, { lang, adId }));
+    const tab = ['queue', 'reports', 'suspects', 'find', 'stats'].includes(url.searchParams.get('tab')) ? url.searchParams.get('tab') : null;
+    return html(adminPage(env, { lang, adId, tab }));
   }
 
   let m = path.match(/^\/ad\/(\d+)$/);

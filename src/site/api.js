@@ -5,6 +5,7 @@ import {
   removeFromChannel, send, isOwner, normTags,
 } from '../common.js';
 import { handleAdmin } from './admin.js';
+import { contactKeys, contactLimit, afterSubmit, flagSuspect } from '../protect.js';
 import { parsePrice, categoryByKey, subcatByKey, COUNTRIES } from '../data.js';
 import { membership, notifyAlerts, createIdea, donationsOn } from '../community.js';
 import { createReport } from '../staff.js';
@@ -17,10 +18,10 @@ const json = (data, status = 200, headers = {}) =>
 const fail = (code, status = 400, extra = {}) => json({ ok: false, error: code, ...extra }, status);
 
 export async function currentUser(env, request) {
-  const uid = await sessionUserId(env, request);
-  if (!uid) return null;
-  const u = await getUser(env, uid);
-  if (!u) return null;
+  const s = await sessionUserId(env, request);
+  if (!s) return null;
+  const u = await getUser(env, s.uid);
+  if (!u || u.banned || (u.sess_ver || 0) !== s.ver) return null;
   u.isOwner = isOwner(env, u.id);
   const a = await env.DB.prepare('SELECT 1 FROM admins WHERE user_id = ?').bind(u.id).first();
   u.isStaff = u.isOwner || !!a;
@@ -59,6 +60,44 @@ async function meInfo(env, u) {
 async function tooMany(env, type, who, max, secs = DAY) {
   const r = await env.DB.prepare('SELECT COUNT(*) AS n FROM events WHERE type = ? AND ref = ? AND created_at > ?').bind(type, who, now() - secs).first();
   return r.n >= max;
+}
+
+// Counts a view/contact once a day per device and ad (honest numbers for authors).
+async function firstToday(env, key) {
+  const day = Math.floor(now() / DAY);
+  const r = await env.DB.prepare('INSERT INTO site_hits (k, day) VALUES (?, ?) ON CONFLICT(k) DO NOTHING').bind(`${day}:${key}`, day).run();
+  return !!(r.meta && r.meta.changes);
+}
+
+// The contact field plus phone numbers written in the text (they are masked on the page).
+function revealContact(ad) {
+  const parts = [ad.contact || ''];
+  for (const m of `${ad.title} ${ad.body}`.matchAll(/\+?\d[\d\s().\-]{7,18}\d/g)) if (m[0].replace(/\D/g, '').length >= 9) parts.push(m[0].trim());
+  return [...new Set(parts.filter(Boolean))].join(' · ');
+}
+
+// Owner/admin login alert, and many accounts from one network in a day → "Підозрілі".
+async function noteLogin(env, request, user) {
+  const day = Math.floor(now() / DAY);
+  const ipHash = await visitorHash(env, request);
+  if (user.isStaff) return ownerAlert();
+  await env.DB.prepare('INSERT INTO login_ips (ip, user_id, day) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').bind(ipHash, user.id, day).run();
+  const c = await env.DB.prepare('SELECT COUNT(*) AS n FROM login_ips WHERE ip = ? AND day = ?').bind(ipHash, day).first();
+  if (c.n === 5 || c.n === 10 || c.n === 20) {
+    const { results } = await env.DB.prepare('SELECT user_id FROM login_ips WHERE ip = ? AND day = ?').bind(ipHash, day).all();
+    await flagSuspect(env, user.id, 'ip_multi', `з однієї мережі за добу увійшли ${c.n} акаунтів`, results.map((r) => r.user_id));
+  }
+  return ownerAlert();
+
+  async function ownerAlert() {
+  if (!isOwner(env, user.id)) return;
+  const ua = request.headers.get('user-agent') || '';
+  const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'браузер';
+  const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : '';
+  const country = request.headers.get('cf-ipcountry') || '?';
+  await send(env, user.id, `🔐 Новий вхід в адмін-панель сайту\n${browser}${os ? ', ' + os : ''} · країна: ${country}\n\nЯкщо це були не ви, натисніть кнопку: усі входи на сайт буде завершено.`,
+    { reply_markup: { inline_keyboard: [[{ text: '🚫 Це не я, завершити всі сесії', callback_data: 'sec:killall' }]] } });
+  }
 }
 
 // Photos from the website are stored in Telegram: send to the admin channel silently, keep file_id, delete the message.
@@ -127,6 +166,11 @@ async function submitFromSite(env, request, u) {
     contact = parts.join(' · ');
   }
 
+  if (!old) {
+    const cl = await contactLimit(env, u, contactKeys(env, contact, title, body), (await limitsFor(env, u)).lv);
+    if (cl) return fail(cl.code === 'limit_day' ? 'limit_contact_day' : 'limit_contact_active', 429, { n: cl.n });
+  }
+
   const photos = [];
   for (const file of form.getAll('photos').slice(0, 10)) {
     if (!file || typeof file === 'string' || !file.size) continue;
@@ -149,7 +193,7 @@ async function submitFromSite(env, request, u) {
     await env.DB.prepare("UPDATE ads SET status = 'deleted' WHERE id = ?").bind(old.id).run();
   }
 
-  const ad = await getAd(env, id);
+  const ad = await afterSubmit(env, await getAd(env, id));
   const L = u.lang || 'ua';
   if (u.isOwner) {
     const r = await publishAd(env, ad, u.id);
@@ -198,12 +242,18 @@ export async function handleApi(env, request, path) {
     const tgUser = await verifyTelegramLogin(env, await body());
     if (!tgUser) return fail('login', 401);
     const user = await upsertUser(env, { id: tgUser.id, first_name: tgUser.first_name, username: tgUser.username }, { detect: true });
+    if (user.banned) return fail('banned', 403);
+    await noteLogin(env, request, user);
     await refreshPhoto(env, user, tgUser.photo_url, true);
     user.isOwner = isOwner(env, user.id);
     await logEvent(env, 'site_login', user.id);
-    return json(await meInfo(env, user), 200, { 'set-cookie': await makeSessionCookie(env, user.id) });
+    return json(await meInfo(env, user), 200, { 'set-cookie': await makeSessionCookie(env, user.id, user.sess_ver || 0, user.isStaff) });
   }
   if (path === '/api/logout' && method === 'POST') return json({ ok: true }, 200, { 'set-cookie': clearSessionCookie() });
+  if (path === '/api/logout-all' && method === 'POST') {
+    if (u) await env.DB.prepare('UPDATE users SET sess_ver = sess_ver + 1 WHERE id = ?').bind(u.id).run();
+    return json({ ok: true }, 200, { 'set-cookie': clearSessionCookie() });
+  }
   if (path === '/api/me') return u ? json(await meInfo(env, u)) : json({ ok: true, user: null });
 
   // Contact reveal and view counters (no login needed).
@@ -211,14 +261,25 @@ export async function handleApi(env, request, path) {
   if (m && method === 'POST') {
     const ad = await getAd(env, Number(m[1]));
     if (!ad || ad.status !== 'published') return fail('not_found', 404);
+    const who = await visitorHash(env, request);
     if (m[2] === 'view') {
-      await env.DB.prepare('UPDATE ads SET views = COALESCE(views, 0) + 1 WHERE id = ?').bind(ad.id).run();
-      await logEvent(env, 'ad_view', null, ad.id);
+      if (await firstToday(env, `v:${ad.id}:${who}`)) {
+        await env.DB.prepare('UPDATE ads SET views = COALESCE(views, 0) + 1 WHERE id = ?').bind(ad.id).run();
+        await logEvent(env, 'ad_view', null, ad.id);
+      }
       return json({ ok: true });
     }
-    await env.DB.prepare('UPDATE ads SET contact_clicks = COALESCE(contact_clicks, 0) + 1 WHERE id = ?').bind(ad.id).run();
-    await logEvent(env, 'contact_click', null, ad.id);
-    return json({ ok: true, contact: ad.contact || '' });
+    // At most 30 contacts an hour from one device: enough for a person, a wall for a harvesting script.
+    if (await tooMany(env, 'contact_open', who, 30, 3600)) {
+      if (u) await flagSuspect(env, u.id, 'contact_scrape', 'понад 30 відкритих контактів за годину');
+      return fail('too_many', 429);
+    }
+    await logEvent(env, 'contact_open', u ? u.id : null, who);
+    if (await firstToday(env, `c:${ad.id}:${who}`)) {
+      await env.DB.prepare('UPDATE ads SET contact_clicks = COALESCE(contact_clicks, 0) + 1 WHERE id = ?').bind(ad.id).run();
+      await logEvent(env, 'contact_click', null, ad.id);
+    }
+    return json({ ok: true, contact: revealContact(ad) });
   }
 
   m = path.match(/^\/api\/ad\/(\d+)\/report$/);
@@ -226,7 +287,7 @@ export async function handleApi(env, request, path) {
     const ad = await getAd(env, Number(m[1]));
     if (!ad) return fail('not_found', 404);
     const who = await visitorHash(env, request);
-    if (await tooMany(env, 'site_report', who, 5)) return fail('too_many', 429);
+    if (await tooMany(env, 'site_report', who, u ? 10 : 3)) return fail(u ? 'too_many' : 'login_more', 429);
     const b = await body();
     const reason = ['scam', 'spam', 'forbidden', 'other'].includes(b.reason) ? b.reason : 'other';
     await logEvent(env, 'site_report', u ? u.id : null, who);

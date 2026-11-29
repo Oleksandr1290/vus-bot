@@ -41,8 +41,8 @@ export const GUIDE = {
 <b>Крок 4. Людина натискає посилання і підписується на канал.</b>
 Важливо: вона має натиснути саме ВАШЕ посилання. Якщо друг знайде канал сам через пошук, бот не дізнається, що це ви його привели.
 
-<b>Крок 5. Чекаєте 3 дні.</b>
-Бот одразу напише вам «👋 За вашим посиланням підписався …». А через 3 дні, якщо людина залишилася в каналі, прийде «✅ Запрошення зараховано». Чому саме 3 дні — на наступній сторінці.
+<b>Крок 5. Чекаєте 7 днів.</b>
+Бот одразу напише вам «👋 За вашим посиланням підписався …». А через 7 днів, якщо людина залишилася в каналі та групі, прийде «✅ Запрошення зараховано». Чому саме 7 днів — на наступній сторінці.
 
 ❗ <b>Чого робити не можна:</b> кидати посилання в чужі групи, у коментарі під чужими постами, розсилати незнайомим людям. Це спам — за нього бан і виключення з програми.`,
 
@@ -52,7 +52,7 @@ export const GUIDE = {
 Розберімо на прикладі. Ви надіслали посилання подрузі Олені.
 
 📅 <b>Понеділок, 10:00.</b> Олена натискає посилання й підписується на канал.
-→ Вам одразу приходить: «👋 За вашим посиланням підписалася Олена. Зарахуємо через 3 дні, якщо вона залишиться в каналі».
+→ Вам одразу приходить: «👋 За вашим посиланням підписалася Олена. Зарахуємо через 7 днів, якщо вона залишиться в каналі та групі».
 → У вашій картці програми з’являється: «Очікують зарахування: 1».
 
 📅 <b>Понеділок — четвер.</b> Нічого робити не потрібно. Бот просто чекає.
@@ -61,7 +61,7 @@ export const GUIDE = {
 ✅ Якщо так — запрошення зараховано. Вам приходить «✅ Запрошення зараховано», лічильник +1. У програмі «Більше оголошень» одразу +1 оголошення на добу, а на рубежах 5, 15 і 30 — окреме повідомлення «🎁 Новий бонус».
 ❌ Якщо Олена встигла відписатися — запрошення згорає. Окремого повідомлення про це не буде, просто лічильник не зросте.
 
-<b>Навіщо ці 3 дні?</b>
+<b>Навіщо ці 7 днів?</b>
 Щоб програма була чесною. Без перевірки хтось міг би попросити 50 знайомих підписатися й одразу відписатися — і отримати бонуси за порожнє місце. Три дні показують, що людина справді зацікавилася каналом.
 
 <b>Після зарахування</b> людина залишається зарахованою, навіть якщо колись пізніше відпишеться. Бонус у вас не заберуть — крім одного випадку: якщо цю людину заблокують за порушення (див. сторінку 6).
@@ -124,7 +124,7 @@ export const GUIDE = {
 <b>1. Людина вже була в каналі раніше.</b>
 Якщо друг колись був підписаний, потім відписався, а тепер повернувся за вашим посиланням — це не рахується. Програма про нових людей, а не про тих, хто вже знає ВУС.
 
-<b>2. Людина відписалася раніше ніж через 3 дні.</b>
+<b>2. Людина відписалася раніше ніж через 7 днів.</b>
 Тоді запрошення згорає. Тому кличте тих, кому канал справді корисний, а не всіх підряд.
 
 <b>3. Ви підписалися самі за своїм посиланням.</b>
@@ -155,7 +155,7 @@ export const GUIDE = {
 Найчастіше він знайшов канал сам, а не через ваше посилання, або вже був підписаний раніше. Відписуватися й підписуватися знову не допоможе — повторні підписки не рахуються.
 
 <b>Скільки чекати зарахування?</b>
-3 дні від моменту підписки плюс до години на перевірку.
+7 днів від моменту підписки плюс до години на перевірку.
 
 <b>Чи заберуть бонус, якщо друг через місяць відпишеться?</b>
 Ні. Після зарахування людина рахується назавжди — крім випадку, коли її заблокують за порушення.
@@ -216,8 +216,8 @@ export const GUIDE = {
 <b>Шаг 4. Человек нажимает ссылку и подписывается на канал.</b>
 Важно: он должен нажать именно ВАШУ ссылку. Если друг найдёт канал сам через поиск, бот не узнает, что это вы его привели.
 
-<b>Шаг 5. Ждёте 3 дня.</b>
-Бот сразу напишет вам «👋 По вашей ссылке подписался …». А через 3 дня, если человек остался в канале, придёт «✅ Приглашение засчитано». Почему именно 3 дня — на следующей странице.
+<b>Шаг 5. Ждёте 7 дней.</b>
+Бот сразу напишет вам «👋 По вашей ссылке подписался …». А через 7 дней, если человек остался в канале и группе, придёт «✅ Приглашение засчитано». Почему именно 7 дней — на следующей странице.
 
 ❗ <b>Чего делать нельзя:</b> кидать ссылку в чужие группы, в комментарии под чужими постами, рассылать незнакомым людям. Это спам — за него бан и исключение из программы.`,
 
@@ -227,7 +227,7 @@ export const GUIDE = {
 Разберём на примере. Вы отправили ссылку подруге Елене.
 
 📅 <b>Понедельник, 10:00.</b> Елена нажимает ссылку и подписывается на канал.
-→ Вам сразу приходит: «👋 По вашей ссылке подписалась Елена. Засчитаем через 3 дня, если она останется в канале».
+→ Вам сразу приходит: «👋 По вашей ссылке подписалась Елена. Засчитаем через 7 дней, если она останется в канале и группе».
 → В вашей карточке программы появляется: «Ожидают зачёта: 1».
 
 📅 <b>Понедельник — четверг.</b> Ничего делать не нужно. Бот просто ждёт.
@@ -236,7 +236,7 @@ export const GUIDE = {
 ✅ Если да — приглашение засчитано. Вам приходит «✅ Приглашение засчитано», счётчик +1. В программе «Больше объявлений» сразу +1 объявление в сутки, а на рубежах 5, 15 и 30 — отдельное сообщение «🎁 Новый бонус».
 ❌ Если Елена успела отписаться — приглашение сгорает. Отдельного сообщения не будет, просто счётчик не вырастет.
 
-<b>Зачем эти 3 дня?</b>
+<b>Зачем эти 7 дней?</b>
 Чтобы программа была честной. Без проверки кто-то мог бы попросить 50 знакомых подписаться и сразу отписаться — и получить бонусы за пустое место. Три дня показывают, что человек действительно заинтересовался каналом.
 
 <b>После зачёта</b> человек остаётся засчитанным, даже если когда-нибудь позже отпишется. Бонус у вас не заберут — кроме одного случая: если этого человека заблокируют за нарушения (см. страницу 6).
@@ -299,7 +299,7 @@ export const GUIDE = {
 <b>1. Человек уже был в канале раньше.</b>
 Если друг когда-то был подписан, потом отписался, а теперь вернулся по вашей ссылке — это не считается. Программа про новых людей, а не про тех, кто уже знает ВУС.
 
-<b>2. Человек отписался раньше, чем через 3 дня.</b>
+<b>2. Человек отписался раньше, чем через 7 дней.</b>
 Тогда приглашение сгорает. Поэтому зовите тех, кому канал действительно полезен, а не всех подряд.
 
 <b>3. Вы подписались сами по своей ссылке.</b>
@@ -330,7 +330,7 @@ export const GUIDE = {
 Чаще всего он нашёл канал сам, а не через вашу ссылку, или уже был подписан раньше. Отписываться и подписываться снова не поможет — повторные подписки не считаются.
 
 <b>Сколько ждать зачёта?</b>
-3 дня с момента подписки плюс до часа на проверку.
+7 дней с момента подписки плюс до часа на проверку.
 
 <b>Заберут ли бонус, если друг через месяц отпишется?</b>
 Нет. После зачёта человек считается навсегда — кроме случая, когда его заблокируют за нарушения.
@@ -391,8 +391,8 @@ Where you can send it:
 <b>Step 4. The person taps the link and joins the channel.</b>
 Important: they must tap YOUR link. If a friend finds the channel through search on their own, the bot won’t know you brought them.
 
-<b>Step 5. Wait 3 days.</b>
-The bot immediately tells you “👋 … joined via your link”. After 3 days, if the person is still in the channel, you get “✅ Invite counted”. Why 3 days — see the next page.
+<b>Step 5. Wait 7 days.</b>
+The bot immediately tells you “👋 … joined via your link”. After 7 days, if the person is still in the channel and the group, you get “✅ Invite counted”. Why 7 days — see the next page.
 
 ❗ <b>What not to do:</b> drop your link in other people’s groups, in comments under other posts, or send it to strangers. That’s spam — it leads to a ban and removal from the programme.`,
 
@@ -402,16 +402,16 @@ The bot immediately tells you “👋 … joined via your link”. After 3 days,
 Let’s take an example. You sent your link to your friend Olena.
 
 📅 <b>Monday, 10:00.</b> Olena taps the link and joins the channel.
-→ You instantly get: “👋 Olena joined via your link. It will count in 3 days if she stays in the channel.”
+→ You instantly get: “👋 Olena joined via your link. It will count in 7 days if she stays in the channel and the group.”
 → Your programme card shows: “Waiting to be counted: 1”.
 
 📅 <b>Monday — Thursday.</b> Nothing to do. The bot just waits.
 
-📅 <b>Thursday, after 10:00.</b> The bot checks whether Olena is still in the channel.
+📅 <b>Thursday, after 10:00.</b> The bot checks whether Olena is still in the channel and the group.
 ✅ If yes — the invite counts. You get “✅ Invite counted”, counter +1. In “More ads” you instantly get +1 ad per day, and at 5, 15 and 30 invites a separate “🎁 New bonus” message.
 ❌ If Olena has left — the invite is lost. There’s no separate message, the counter just doesn’t go up.
 
-<b>Why 3 days?</b>
+<b>Why 7 days?</b>
 To keep it fair. Without a check, someone could ask 50 friends to join and leave right away — and get rewards for nothing. Three days show the person is genuinely interested.
 
 <b>Once counted</b>, a person stays counted even if they leave later. Your reward won’t be taken away — except in one case: if that person is banned for violations (see page 6).
@@ -474,7 +474,7 @@ Until you have 10, the “🙋 Become an admin” button shows your progress, e.
 <b>1. The person was in the channel before.</b>
 If a friend was once subscribed, left, and now came back through your link — it doesn’t count. The programme is about new people, not those who already know VUS.
 
-<b>2. The person left before 3 days passed.</b>
+<b>2. The person left before 7 days passed.</b>
 Then the invite is lost. So invite people who will really find the channel useful, not everyone you know.
 
 <b>3. You joined through your own link.</b>
@@ -505,7 +505,7 @@ Yes. Each has its own link and its own counter. You decide which link to give to
 Most often they found the channel on their own rather than through your link, or were subscribed before. Leaving and rejoining won’t help — repeat joins don’t count.
 
 <b>How long until an invite counts?</b>
-3 days from joining, plus up to an hour for the check.
+7 days from joining, plus up to an hour for the check.
 
 <b>Will I lose the reward if my friend leaves a month later?</b>
 No. Once counted, a person counts forever — unless they get banned for violations.

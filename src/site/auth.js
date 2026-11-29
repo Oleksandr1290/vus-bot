@@ -15,7 +15,7 @@ async function hmacHex(keyBytes, data) {
 // https://core.telegram.org/widgets/login#checking-authorization
 export async function verifyTelegramLogin(env, data) {
   if (!data || !data.hash || !data.id || !data.auth_date) return null;
-  if (now() - Number(data.auth_date) > DAY) return null;
+  if (now() - Number(data.auth_date) > 600) return null; // login data is accepted for 10 minutes only
   const check = Object.keys(data).filter((k) => k !== 'hash' && data[k] != null).sort().map((k) => `${k}=${data[k]}`).join('\n');
   const secret = await crypto.subtle.digest('SHA-256', enc.encode(env.BOT_TOKEN));
   const calc = await hmacHex(secret, check);
@@ -25,10 +25,13 @@ export async function verifyTelegramLogin(env, data) {
 
 const sessionKey = (env) => enc.encode('vus-site-session:' + env.BOT_TOKEN);
 
-export async function makeSessionCookie(env, uid) {
-  const exp = now() + SESSION_DAYS * DAY;
-  const sig = await hmacHex(sessionKey(env), `${uid}.${exp}`);
-  return `${COOKIE}=${uid}.${exp}.${sig}; Path=/; Max-Age=${SESSION_DAYS * DAY}; HttpOnly; Secure; SameSite=Lax`;
+// uid.ver.exp.sig — "ver" changes on "log out everywhere", which invalidates every old cookie at once.
+// Owner and admins get 7 days, everybody else 30.
+export async function makeSessionCookie(env, uid, ver = 0, staff = false) {
+  const days = staff ? 7 : SESSION_DAYS;
+  const exp = now() + days * DAY;
+  const sig = await hmacHex(sessionKey(env), `${uid}.${ver}.${exp}`);
+  return `${COOKIE}=${uid}.${ver}.${exp}.${sig}; Path=/; Max-Age=${days * DAY}; HttpOnly; Secure; SameSite=Lax`;
 }
 
 export const clearSessionCookie = () => `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
@@ -36,10 +39,10 @@ export const clearSessionCookie = () => `${COOKIE}=; Path=/; Max-Age=0; HttpOnly
 export async function sessionUserId(env, request) {
   const raw = (request.headers.get('cookie') || '').split(/;\s*/).find((c) => c.startsWith(COOKIE + '='));
   if (!raw) return null;
-  const [uid, exp, sig] = raw.slice(COOKIE.length + 1).split('.');
-  if (!uid || !exp || !sig || Number(exp) < now()) return null;
-  const calc = await hmacHex(sessionKey(env), `${uid}.${exp}`);
-  return calc === sig ? Number(uid) : null;
+  const [uid, ver, exp, sig] = raw.slice(COOKIE.length + 1).split('.');
+  if (!uid || !ver || !exp || !sig || Number(exp) < now()) return null;
+  const calc = await hmacHex(sessionKey(env), `${uid}.${ver}.${exp}`);
+  return calc === sig ? { uid: Number(uid), ver: Number(ver) } : null;
 }
 
 // Short anonymous fingerprint of the visitor for rate limits (never stored in clear).

@@ -10,8 +10,9 @@ import {
 import { filterGroupMessage, onJoined, punishViolation } from './guard.js';
 import { aiModerate, onAiButton, addExample, noteGroupMessage } from './ai.js';
 import { showSettings, onSettingsButton, onSettingsInput } from './settings.js';
-import { onInviteeBanned } from './referral.js';
-import { refCount, levelOf, ADMIN_REFS_NEEDED, ADMIN_CMDS, OWNER_CMDS, setStaffCommands, syncAdminStatus, logEvent } from './common.js';
+import { onInviteeBanned, revokeOnLeave } from './referral.js';
+import { flagSuspect } from './protect.js';
+import { adNo, refCount, levelOf, ADMIN_REFS_NEEDED, ADMIN_CMDS, OWNER_CMDS, setStaffCommands, syncAdminStatus, logEvent } from './common.js';
 import { showStats, showMembers, memberStatsBlock, onStatsButton } from './stats.js';
 
 const BOT = (env) => env.BOT_USERNAME || 'vus_ua_bot';
@@ -156,20 +157,24 @@ export async function createReport(env, reporter, { targetId, adId = null, reaso
   ).bind(targetId ?? null, adId ?? null).first();
 
   if (open) {
+    // Count people, not clicks: a repeat from the same person only adds the comment.
     const reporters = JSON.parse(open.reporters || '[]');
-    if (!reporters.includes(reporter.id)) reporters.push(reporter.id);
+    const isNew = reporter.id ? !reporters.includes(reporter.id) : true;
+    if (reporter.id && isNew) reporters.push(reporter.id);
+    const anon = (open.anon || 0) + (reporter.id ? 0 : 1);
     const notes = [open.note, note].filter(Boolean).join(' / ').slice(0, 600) || null;
+    await env.DB.prepare(`UPDATE reports SET anon = ? WHERE id = ?`).bind(anon, open.id).run();
     await env.DB.prepare(
-      'UPDATE reports SET reporters = ?, count = count + 1, note = ?, msg_link = COALESCE(?, msg_link), msg_chat = COALESCE(?, msg_chat), msg_id = COALESCE(?, msg_id), msg_text = COALESCE(?, msg_text) WHERE id = ?'
+      'UPDATE reports SET reporters = ?, count = ' + (isNew ? 'count + 1' : 'count') + ', note = ?, msg_link = COALESCE(?, msg_link), msg_chat = COALESCE(?, msg_chat), msg_id = COALESCE(?, msg_id), msg_text = COALESCE(?, msg_text) WHERE id = ?'
     ).bind(JSON.stringify(reporters), notes, msgLink, msgChat == null ? null : String(msgChat), msgId, msgText, open.id).run();
     await refreshReportCard(env, open.id);
     return open.id;
   }
 
   const res = await env.DB.prepare(
-    `INSERT INTO reports (target_id, ad_id, reason, note, msg_link, msg_chat, msg_id, msg_text, reporters, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO reports (target_id, ad_id, reason, note, msg_link, msg_chat, msg_id, msg_text, reporters, anon, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).bind(targetId ?? null, adId ?? null, reason, note, msgLink, msgChat == null ? null : String(msgChat), msgId, msgText,
-    JSON.stringify(reporter.id ? [reporter.id] : []), now()).run();
+    JSON.stringify(reporter.id ? [reporter.id] : []), reporter.id || reason === 'ai' || reason === 'check' ? 0 : 1, now()).run();
   const id = res.meta.last_row_id;
 
   // A report about an admin goes only to the owner.
@@ -203,22 +208,30 @@ async function reportCard(env, rep, statusOverride = null) {
   const ad = rep.ad_id ? await getAd(env, rep.ad_id) : null;
   const reporterIds = JSON.parse(rep.reporters || '[]');
   const reporters = [];
-  for (const id of reporterIds.slice(0, 3)) reporters.push(whoName(await getUser(env, id)));
-  if (!reporterIds.length) reporters.push('🤖 нейромережа');
+  let newbies = 0;
+  for (const id of reporterIds) {
+    const ru = await getUser(env, id);
+    const fresh = ru && ru.created_at > now() - 7 * DAY;
+    if (fresh) newbies++;
+    const strikes = await env.DB.prepare('SELECT COUNT(*) AS n FROM report_strikes WHERE user_id = ? AND created_at > ?').bind(id, now() - 30 * DAY).first();
+    if (reporters.length < 3) reporters.push(whoName(ru) + (fresh ? ' 🆕' : '') + (strikes.n >= 3 ? ' ⚠️ часто скаржиться безпідставно' : ''));
+  }
+  if (!reporterIds.length && !rep.anon) reporters.push(rep.reason === 'check' ? '👮 адмін' : '🤖 нейромережа');
   if (reporterIds.length > 3) reporters.push(`ще ${reporterIds.length - 3}`);
+  const people = `${reporterIds.length} учасн.${newbies ? ` (${newbies} новачок 🆕)` : ''}` + (rep.anon ? ` + ${rep.anon} анонімно з сайту` : '');
 
   let s = `⚠️ <b>Скарга #${rep.id}</b>\n`;
   if (ad) {
     const ids = JSON.parse(ad.channel_msg_ids || '[]');
     const link = ids.length && ad.status === 'published' ? ` — <a href="${postLink(env, ids[0])}">пост</a>` : '';
-    s += `Оголошення: #${ad.id} «${esc(ad.title)}»${link}\n`;
+    s += `Оголошення: #${adNo(ad.id)} «${esc(ad.title)}»${link}\n`;
   }
   s += `На кого: ${rep.target_id ? userLabel(target, rep.target_id) : 'невідомо'}\n`;
   s += `Причина: ${RR_UA[rep.reason] || esc(rep.reason)}\n`;
   if (rep.note) s += `Коментар: ${esc(rep.note)}\n`;
   if (rep.msg_link) s += `Повідомлення: <a href="${rep.msg_link}">відкрити</a>${rep.msg_id ? '' : ' (уже видалено)'}\n`;
   if (rep.msg_text) s += `Текст: <i>${esc(rep.msg_text.slice(0, 500))}</i>\n`;
-  s += `Скарг: ${rep.count} · Від: ${esc(reporters.join(', '))}\n`;
+  s += `Скарги: ${people}${reporters.length ? ' · Від: ' + esc(reporters.join(', ')) : ''}\n`;
   s += `${await punishmentSummary(env, rep.target_id)}\n`;
 
   let status = statusOverride;
@@ -246,6 +259,14 @@ export async function closeReport(env, rid, decKey, line, staff) {
   await env.DB.prepare("UPDATE reports SET status = 'closed', decision = ?, decided_by = ?, closed_at = ? WHERE id = ?")
     .bind(decision, staff.id, now(), rid).run();
   await refreshReportCard(env, rid);
+  // A report rejected as groundless is a quiet strike for each reporter (3 in 30 days → mark in cards + "Підозрілі").
+  if (decKey === 'reject') {
+    for (const id of JSON.parse(rep.reporters || '[]')) {
+      await env.DB.prepare('INSERT INTO report_strikes (user_id, created_at) VALUES (?, ?)').bind(id, now()).run();
+      const c = await env.DB.prepare('SELECT COUNT(*) AS n FROM report_strikes WHERE user_id = ? AND created_at > ?').bind(id, now() - 30 * DAY).first();
+      if (c.n >= 3) await flagSuspect(env, id, 'false_reports', `${c.n} безпідставних скарг за 30 днів`);
+    }
+  }
   for (const id of JSON.parse(rep.reporters || '[]')) {
     const u = await getUser(env, id);
     if (u) await send(env, u.id, t(u.lang || 'ua', 'report_result', { id: rid, decision: t(u.lang || 'ua', `dec_${decKey}`) }));
@@ -978,6 +999,22 @@ export async function onStaffButton(env, user, cq, parts) {
 
 // ───────────────────────────── group and chat_member updates ─────────────────────────────
 
+// An edited message gets the same checks as a new one (otherwise "Всім привіт" could be edited into an ad).
+export async function onGroupEdit(env, msg) {
+  if (!msg.from) return;
+  const gid = await groupId(env);
+  if (!gid || String(msg.chat.id) !== String(gid)) return;
+  if (await filterGroupMessage(env, msg)) return;
+  if (msg.from.is_bot) return;
+  const ai = await aiModerate(env, msg, punishViolation);
+  if (ai && ai.review) {
+    await createReport(env, { id: 0 }, {
+      targetId: msg.from.id, reason: 'ai', note: `Нейромережа (відредаговане повідомлення): впевненість ${ai.verdict.confidence}%`,
+      msgLink: messageLink(msg, msg.message_id), msgChat: msg.chat.id, msgId: msg.message_id, msgText: (msg.text || msg.caption || '').slice(0, 1000),
+    });
+  }
+}
+
 export async function onGroupMessage(env, msg) {
   if (!msg.from) return;
   const raw = (msg.text || '').trim().split(/\s|@/)[0].toLowerCase();
@@ -1107,7 +1144,7 @@ export async function onChatMember(env, upd) {
   const inside = (m) => m && (m.status === 'member' || (m.status === 'restricted' && m.is_member));
   const outside = (m) => !m || m.status === 'left' || m.status === 'kicked' || (m.status === 'restricted' && !m.is_member);
   if (outside(upd.old_chat_member) && inside(upd.new_chat_member)) return onJoined(env, gid, u);
-  if (inside(upd.old_chat_member) && outside(upd.new_chat_member)) await logEvent(env, 'gr_leave', u.id);
+  if (inside(upd.old_chat_member) && outside(upd.new_chat_member)) { await logEvent(env, 'gr_leave', u.id); await revokeOnLeave(env, u.id); }
 
   return onAdminChange(env, upd);
 }

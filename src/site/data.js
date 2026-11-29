@@ -79,19 +79,25 @@ function priceNums(p) {
 const firstLine = (s) => String(s || '').split('\n').find((x) => x.trim()) || '';
 
 // Shape of an ad as the website shows it (the contact is never included: it is revealed on request).
+// Phone numbers written in the text are shown masked; the "Показати контакт" button reveals them (with limits).
+const PHONE_IN_TEXT = /\+?\d[\d\s().\-]{7,18}\d/;
+export function maskPhones(s) {
+  return String(s || '').replace(/\+?\d[\d\s().\-]{7,18}\d/g, (m) => (m.replace(/\D/g, '').length >= 9 ? m.slice(0, Math.min(6, m.length - 3)).trimEnd() + ' ••• •••' : m));
+}
+
 export function publicAd(ad, inviteCount = 0) {
   const c = countryByName(ad.country);
   const photos = JSON.parse(ad.photos || '[]');
   const free = ad.kind === 'free';
   return {
     id: ad.id, sub: subcatByKey(ad.category, ad.subcat) ? ad.subcat : 'other', no: '#' + String(ad.id).padStart(8, '0'), tags: String(ad.tags || '').split(',').filter(Boolean), cat: ad.category, country: ad.country, cc: c ? c.code : null, city: ad.city,
-    title: free ? firstLine(ad.body).slice(0, 90) : ad.title,
-    text: ad.body || '', free,
+    title: maskPhones(free ? firstLine(ad.body).slice(0, 90) : ad.title),
+    text: maskPhones(ad.body || ''), free,
     price: free ? '' : (priceText(ad.price) || ''), ...priceNums(free ? '' : ad.price),
     ts: ad.published_at, h: Math.max(0, Math.floor((now() - ad.published_at) / 3600)),
     star: !!ad.star, boost: inviteCount, views: ad.views || 0,
     photos: photos.map((p) => `/img/${encodeURIComponent(p)}`),
-    hasContact: !free && !!ad.contact, exp: ad.expires_at,
+    hasContact: (!free && !!ad.contact) || PHONE_IN_TEXT.test(`${ad.title} ${ad.body}`), exp: ad.expires_at,
   };
 }
 

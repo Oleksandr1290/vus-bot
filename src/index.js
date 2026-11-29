@@ -6,7 +6,7 @@ import {
   isOwner, isStaffId, logAction, logEvent,
   menuFor, navRow, pairs, send, sendHtml, showMenu, removeButtons, answer, whoName,
   sendPost, removeFromChannel, publishAd, postLink, adminCard, modButtons, sendAdminCard, channelKeyboard,
-  adNo, normTags, tagList, tagsLine, checkChannelAds, categoryLabel,
+  adNo, normTags, tagList, tagsLine, checkChannelAds, categoryLabel, groupId,
 } from './common.js';
 import { menuKeyOf, LANGS } from './i18n.js';
 import { COUNTRIES, CATEGORIES, countryByCode, categoryByKey, parsePrice, subcatsOf, subcatByKey } from './data.js';
@@ -14,11 +14,12 @@ import {
   startReport, onReportInput, onReportButton, openReport,
   startApplication, onApplicationInput,
   showPanel, onStaffCommand, onStaffInput, onStaffButton,
-  onGroupMessage, onChatMember, onAdminChange,
+  onGroupMessage, onGroupEdit, onChatMember, onAdminChange,
 } from './staff.js';
 import { cronWeekly } from './stats.js';
 import { cronNight } from './ai.js';
 import { isSiteRequest, handleSite } from './site/server.js';
+import { contactKeys, contactLimit, afterSubmit, cronSuspectDigest, cronHideMembersHint } from './protect.js';
 import {
   requireMembership, askIdea, onIdeaText, onIdeaButton, onIdeaReplyInput, askDeleteData, onDeleteDataButton,
   showDonate, onDonateButton, onPreCheckout, onPayment, cronDonations, donationsOn,
@@ -59,7 +60,7 @@ export default {
       const hook = await tg(env, 'setWebhook', {
         url: `${url.origin}/webhook`,
         secret_token: env.WEBHOOK_SECRET,
-        allowed_updates: ['message', 'callback_query', 'chat_member', 'my_chat_member', 'chat_join_request', 'pre_checkout_query'],
+        allowed_updates: ['message', 'edited_message', 'callback_query', 'chat_member', 'my_chat_member', 'chat_join_request', 'pre_checkout_query'],
       });
       const cmds = [];
       const pub = (a, b, c, d, e) => [
@@ -81,7 +82,16 @@ export default {
     ctx.waitUntil(ensureSchema(env).then(async () => {
       await cronNight(env);
       try { await checkChannelAds(env, 10); } catch (e) { console.log('checkChannelAds', e.message); }
-      if (minute < 5) await runCron(env);
+      if (minute < 5) {
+        await runCron(env);
+        try {
+          await cronSuspectDigest(env);
+          await cronHideMembersHint(env, await groupId(env));
+          const day = Math.floor(Date.now() / 86400000);
+          await env.DB.prepare('DELETE FROM site_hits WHERE day < ?').bind(day - 1).run();
+          await env.DB.prepare('DELETE FROM login_ips WHERE day < ?').bind(day - 2).run();
+        } catch (e) { console.log('protect cron', e.message); }
+      }
       else await cronWeekly(env);
     }));
   },
@@ -91,6 +101,8 @@ async function handleUpdate(update, env) {
   const m = update.message;
   if (m && m.chat.type === 'private') return onPrivateMessage(m, env);
   if (m && (m.chat.type === 'supergroup' || m.chat.type === 'group')) return onGroupMessage(env, m);
+  const em = update.edited_message;
+  if (em && (em.chat.type === 'supergroup' || em.chat.type === 'group')) return onGroupEdit(env, em);
   if (update.chat_member) {
     if (String(update.chat_member.chat.id) === String(env.CHANNEL_ID)) {
       await onAdminChange(env, update.chat_member);
@@ -589,13 +601,19 @@ async function submitAd(env, user, data) {
     return send(env, user.id, limit, { reply_markup: menuFor(env, user) });
   }
   const d = draftToAd(user, data);
+  // Limits count per person: the same phone/nick on another account shares the limit.
+  const cl = await contactLimit(env, user, contactKeys(env, d.contact, d.title, d.body), await levelOf(env, user.id));
+  if (cl) {
+    await clearSession(env, user.id);
+    return send(env, user.id, t(user.lang, cl.code === 'limit_day' ? 'limit_contact_day' : 'limit_contact_active', { n: cl.n }), { reply_markup: menuFor(env, user) });
+  }
   const res = await env.DB.prepare(
     `INSERT INTO ads (user_id, kind, country, city, category, subcat, title, body, price, photos, contact, on_site, tags, status, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
   ).bind(user.id, d.kind, d.country, d.city, d.category, d.subcat || 'other', d.title, d.body, d.price, d.photos, d.contact, d.on_site, d.tags || null, now()).run();
   const id = res.meta.last_row_id;
   await clearSession(env, user.id);
-  const ad = await getAd(env, id);
+  const ad = await afterSubmit(env, await getAd(env, id));
 
   // Оголошення власника публікуються одразу, без модерації.
   if (user.isOwner) {
@@ -786,6 +804,15 @@ async function onCallback(cq, env) {
   }
 
   const user = await upsertUser(env, cq.from);
+
+  // "Це не я": ends every website session of this account at once.
+  if (cq.data === 'sec:killall') {
+    await env.DB.prepare('UPDATE users SET sess_ver = sess_ver + 1 WHERE id = ?').bind(user.id).run();
+    await logAction(env, user.id, 'sessions_killed', user.id, 'усі входи на сайт завершено');
+    if (cq.message) await tg(env, 'editMessageReplyMarkup', { chat_id: cq.message.chat.id, message_id: cq.message.message_id, reply_markup: { inline_keyboard: [] } });
+    await send(env, user.id, '✅ Усі входи на сайт завершено. Увійдіть заново через Telegram.\n\nЯкщо підозрюєте злам акаунта: Налаштування → Пристрої → завершіть невідомі сеанси і змініть хмарний пароль.');
+    return answer(env, cq, 'Готово');
+  }
 
   // Staff buttons (also pressed in the admin channel, e.g. admin applications).
   if (['pan', 'adr', 'usr', 'adm', 'app', 'post', 'st', 'cfg', 'ai'].includes(parts[0])) {

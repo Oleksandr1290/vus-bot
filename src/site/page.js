@@ -6,7 +6,7 @@ import { tt } from './i18n.js';
 import { DOCS } from './docs.js';
 import { CURRENCY, cityLatin, slug } from './data.js';
 
-export const ASSET_VERSION = '6';
+export const ASSET_VERSION = '7';
 
 const catName = (lang, key) => { const c = categoryByKey(key); return c ? (c[lang] || c.ua).replace(/^\S+\s/, '') : key; };
 const subName = (lang, cat, sub) => { const s = subcatByKey(cat, sub); return s ? (s[lang] || s.ua) : ''; };
@@ -295,7 +295,7 @@ export function sitemap(env, ads, combos) {
 }
 
 // Owner admin panel shell; the client script loads everything through /api/admin/*.
-export function adminPage(env, { lang, adId = null }) {
+export function adminPage(env, { lang, adId = null, tab = null }) {
   const body = `<main class="wrap detail adm-wrap">
   <p class="crumbs"><a href="/">← ВУС</a></p>
   <div class="sheet">
@@ -303,11 +303,12 @@ export function adminPage(env, { lang, adId = null }) {
     <div class="cab-tabs" role="group" id="adm-tabs">
       <button type="button" data-admtab="queue" aria-pressed="true">Модерація <em id="adm-n-queue"></em></button>
       <button type="button" data-admtab="reports" aria-pressed="false">Скарги <em id="adm-n-reports"></em></button>
+      <button type="button" data-admtab="suspects" aria-pressed="false">Підозрілі <em id="adm-n-suspects"></em></button>
       <button type="button" data-admtab="find" aria-pressed="false">Пошук за номером</button>
       <button type="button" data-admtab="stats" aria-pressed="false">Статистика</button>
     </div>
     <div id="adm-body"><p class="sub">Завантаження…</p></div>
   </div>
 </main>`;
-  return layout(env, { lang, title: 'Адмін-панель | ВУС', desc: 'ВУС', path: '/admin', body, data: baseData(env, lang, { page: 'admin', adId }), noindex: true });
+  return layout(env, { lang, title: 'Адмін-панель | ВУС', desc: 'ВУС', path: '/admin', body, data: baseData(env, lang, { page: 'admin', adId, tab }), noindex: true });
 }

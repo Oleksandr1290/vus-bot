@@ -131,6 +131,12 @@ export async function ensureSchema(env) {
     `CREATE TABLE IF NOT EXISTS ai_log (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, text TEXT, confidence INTEGER,
        reason TEXT, created_at INTEGER NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS group_recent (user_id INTEGER NOT NULL, ts INTEGER NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS suspects (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, detail TEXT,
+       related TEXT, status TEXT NOT NULL DEFAULT 'open', hits INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, updated_at INTEGER)`,
+    `CREATE INDEX IF NOT EXISTS idx_suspects_user ON suspects(user_id, kind)`,
+    `CREATE TABLE IF NOT EXISTS report_strikes (user_id INTEGER NOT NULL, created_at INTEGER NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS site_hits (k TEXT PRIMARY KEY, day INTEGER NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS login_ips (ip TEXT NOT NULL, user_id INTEGER NOT NULL, day INTEGER NOT NULL, PRIMARY KEY (ip, user_id, day))`,
     `CREATE INDEX IF NOT EXISTS idx_group_recent ON group_recent(ts)`,
     `CREATE TABLE IF NOT EXISTS ideas (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, source TEXT NOT NULL DEFAULT 'bot',
        kind TEXT, text TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new', card_chat TEXT, card_msg_id INTEGER, created_at INTEGER NOT NULL)`,
@@ -150,6 +156,10 @@ export async function ensureSchema(env) {
   try { await env.DB.prepare('ALTER TABLE reports ADD COLUMN msg_text TEXT').run(); } catch (e) { /* already there */ }
   try { await env.DB.prepare('ALTER TABLE ads ADD COLUMN tags TEXT').run(); } catch (e) { /* already there */ }
   try { await env.DB.prepare('ALTER TABLE ads ADD COLUMN subcat TEXT').run(); } catch (e) { /* already there */ }
+  for (const q of ['ALTER TABLE ads ADD COLUMN ckeys TEXT', 'ALTER TABLE ads ADD COLUMN dup_note TEXT',
+    'ALTER TABLE users ADD COLUMN sess_ver INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE reports ADD COLUMN anon INTEGER NOT NULL DEFAULT 0']) {
+    try { await env.DB.prepare(q).run(); } catch (e) { /* already there */ }
+  }
   try { await env.DB.prepare('ALTER TABLE ads ADD COLUMN checked_at INTEGER').run(); } catch (e) { /* already there */ }
   try { await env.DB.prepare('ALTER TABLE users ADD COLUMN photo_url TEXT').run(); } catch (e) { /* already there */ }
   try { await env.DB.prepare('ALTER TABLE users ADD COLUMN photo_at INTEGER').run(); } catch (e) { /* already there */ }
@@ -553,6 +563,7 @@ export function adminCard(env, ad, author, statusLine = '') {
   return `🆕 <b>Оголошення #${padNo(ad.id)}</b> на модерації${ad.priority ? ' · ⚡ пріоритет' : ''}\n` +
     `Автор: ${userLabel(author, ad.user_id)}\n` +
     `Рубрика: ${categoryLabel(ad)}\n` +
+    (ad.dup_note ? `${esc(ad.dup_note)}\n` : '') +
     `Сайт: ${ad.on_site ? 'так' : 'ні'}\n` +
     `────────────\n` +
     buildPost(ad, env) +

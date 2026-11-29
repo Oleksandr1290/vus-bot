@@ -148,7 +148,7 @@ function renderAll() { applyT(); renderAuth(); renderHome(); if (D.donate && D.d
 
 // ── contact ──
 function revealContact(id, cb) {
-  api('/api/ad/' + id + '/contact', { body: {} }).then(function (r) { cb(r && r.ok ? r.contact : ''); });
+  api('/api/ad/' + id + '/contact', { body: {} }).then(function (r) { cb(r && r.ok ? r.contact : (r && r.error === 'too_many' ? tr('too_many_contacts') : '')); });
 }
 
 // ── dialogs ──
@@ -170,7 +170,7 @@ function openNotify() {
 // ── login ──
 window.onTelegramAuth = function (user) {
   api('/api/login', { body: user }).then(function (r) {
-    if (!r || !r.ok) { toast(tr('login_err')); return; }
+    if (!r || !r.ok) { toast(r && r.error === 'banned' ? tr('banned') : tr('login_err')); return; }
     setMe(r);
     if ($('dlg-post').open) { state.step = state.member && state.member.ch && state.member.gr ? 2 : 1; drawPost(); }
     if ($('dlg-cab').open) openCab();
@@ -306,7 +306,8 @@ function submitPost() {
     if (e === 'auth') { state.me = null; state.step = 0; renderAuth(); drawPost(); return; }
     if (e === 'subcat') { err.textContent = tr('f_sub_need'); err.hidden = false; return; }
     err.textContent = e === 'phone' ? tr('err_phone') : e === 'photo_big' ? tr('err_big') : e === 'limit_day' ? tr('limit_none', { n: Math.max(1, Math.ceil(((r.nextAt || 0) * 1000 - Date.now()) / 3600000)) })
-      : e === 'limit_active' ? tr('limit_active', { n: r.active }) : e === 'text' || e === 'contact' || e === 'fields' ? tr('f_need') : tr('err');
+      : e === 'limit_active' ? tr('limit_active', { n: r.active })
+      : e === 'limit_contact_day' ? tr('limit_contact_day', { n: r.n }) : e === 'limit_contact_active' ? tr('limit_contact_active', { n: r.n }) : e === 'text' || e === 'contact' || e === 'fields' ? tr('f_need') : tr('err');
     err.hidden = false;
   });
 }
@@ -352,8 +353,9 @@ function openCab() {
       }).join('') : '<p class="sub">' + tr('al_empty') + '</p>';
     }
     $('cab-sheet').innerHTML = closeBtn() + '<h2>' + tr('cabinet') + '</h2><p class="sub">' + tr('hello') + ' ' + esc(state.me.name) + (state.me.nick ? ' · @' + esc(state.me.nick) : '') + '</p>' +
-      '<div class="cab-tabs" role="group">' + tabs + '</div>' + body + '<div class="actions">' + (state.me.owner ? '<a class="btn" href="/admin">' + tr('admin') + '</a>' : '<span></span>') + '<button class="ghost" type="button" id="logout">' + tr('logout') + '</button></div>';
+      '<div class="cab-tabs" role="group">' + tabs + '</div>' + body + '<div class="actions">' + (state.me.owner ? '<a class="btn" href="/admin">' + tr('admin') + '</a>' : '<span></span>') + '<button class="ghost" type="button" id="logout">' + tr('logout') + '</button><button class="ghost" type="button" id="logout-all">' + tr('logout_all') + '</button></div>';
     if ($('copy-link')) $('copy-link').onclick = function () { try { navigator.clipboard.writeText($('ref-link').value); } catch (e) {} toast(tr('copied')); };
+    $('logout-all').onclick = function () { if (!confirm(tr('logout_all_q'))) return; api('/api/logout-all', { body: {} }).then(function () { state.me = null; state.my = null; $('dlg-cab').close(); renderAuth(); toast(tr('logout_all_done')); }); };
     $('logout').onclick = function () { api('/api/logout', { body: {} }).then(function () { state.me = null; state.my = null; $('dlg-cab').close(); renderAuth(); }); };
   };
   openCab.draw = draw;
@@ -372,7 +374,8 @@ function openReport(id) {
   openDlg('dlg-report');
   $('r-send').onclick = function () {
     var reason = (document.querySelector('[name=rr]:checked') || {}).value;
-    api('/api/ad/' + id + '/report', { body: { reason: reason, note: $('r-note').value } }).then(function () {
+    api('/api/ad/' + id + '/report', { body: { reason: reason, note: $('r-note').value } }).then(function (r) {
+      if (r && r.error === 'login_more') { $('report-sheet').innerHTML = closeBtn() + '<p class="sub">' + tr('report_login') + '</p>'; return; }
       $('report-sheet').innerHTML = closeBtn() + '<div class="done"><div class="big">✓</div><h2>' + tr('report_done') + '</h2></div>';
     });
   };
@@ -529,7 +532,7 @@ if (D.page === 'ad' && D.ad) {
 
 // ── owner admin panel (/admin) ──
 if (D.page === 'admin') (function () {
-  var tab = D.adId ? 'find' : 'queue', reasons = [];
+  var tab = D.adId ? 'find' : (D.tab || 'queue'), reasons = [];
   var body = $('adm-body');
   var fmtTs = function (ts) { if (!ts) return '—'; var d = new Date(ts * 1000); return d.toLocaleDateString('uk-UA') + ' ' + d.toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }); };
   var who = function (a) { return a ? esc(a.name || '') + (a.nick ? ' @' + esc(a.nick) : '') + ' · ID ' + a.id + (a.banned ? ' · ⛔ бан' : '') : '—'; };
@@ -565,7 +568,7 @@ if (D.page === 'admin') (function () {
     draw();
   }
   function counts() {
-    api('/api/admin/stats').then(function (r) { if (!r || !r.ok) return; $('adm-n-queue').textContent = r.stats.pending || ''; $('adm-n-reports').textContent = r.stats.reports || ''; });
+    api('/api/admin/stats').then(function (r) { if (!r || !r.ok) return; $('adm-n-queue').textContent = r.stats.pending || ''; $('adm-n-reports').textContent = r.stats.reports || ''; $('adm-n-suspects').textContent = r.stats.suspects || ''; });
   }
   function draw() {
     body.innerHTML = '<p class="sub">Завантаження…</p>';
@@ -583,6 +586,17 @@ if (D.page === 'admin') (function () {
           (x.msgLink ? '<p class="sm"><a href="' + esc(x.msgLink) + '" target="_blank" rel="noopener">Повідомлення в чаті</a></p>' : '') +
           '<div class="adm-acts">' + b('rdismiss', x.id, '✅ Відхилити скаргу') + (x.ad && x.ad.status !== 'deleted' ? b('rdelad', x.id, '🗑 Видалити оголошення') : '') + (x.target ? b('rban', x.id, '⛔ Бан + видалити оголошення') : '') + '</div></div>';
       }).join('') : '<p class="sub">✨ Відкритих скарг немає.</p>';
+    });
+    if (tab === 'suspects') api('/api/admin/suspects').then(function (r) {
+      if (!r || !r.ok) return denied();
+      var person = function (p) { return who(p) + (p.ads ? ' · активних оголошень: ' + p.ads : ''); };
+      body.innerHTML = '<p class="sm" style="margin:4px 0 14px">Бот нікого не карає сам: тут лише сигнали. Рішення за вами.</p>' + (r.suspects.length ? r.suspects.map(function (x) {
+        return '<div class="adm-card"><p class="sm"><b>' + esc(x.label) + '</b>' + (x.status === 'watch' ? ' · 👀 стежимо' : '') + ' · ' + fmtTs(x.at) + (x.hits > 1 ? ' · повторів: ' + x.hits : '') + '</p>' +
+          '<h4>' + person(x.user) + '</h4><p class="sm">' + esc(x.detail || '') + '</p>' +
+          (x.related.length ? '<p class="sm"><b>Пов’язані акаунти:</b></p>' + x.related.map(function (p) { return '<p class="sm">• ' + person(p) + '</p>'; }).join('') : '') +
+          '<div class="adm-acts">' + b('spok', x.id, '✅ Все гаразд') + (x.status !== 'watch' ? b('spwatch', x.id, '👀 Стежити') : '') + b('spban', x.id, '⛔ Забанити') +
+          (x.related.length ? b('spbanall', x.id, '⛔ Забанити всю зв’язку (' + (x.related.length + 1) + ')') : '') + '</div></div>';
+      }).join('') : '<p class="sub">✨ Підозрілих акаунтів немає.</p>');
     });
     if (tab === 'find') {
       body.innerHTML = '<form class="adm-find" id="adm-find"><input id="adm-no" placeholder="#00000001" autocomplete="off" inputmode="text"><button class="btn" type="submit">Знайти</button></form><div id="adm-found"></div>';
@@ -623,8 +637,10 @@ if (D.page === 'admin') (function () {
     if (!a) return;
     var p = a.getAttribute('data-adm').split(':'), act = p[0], id = p[1], url, payload = {};
     if (act === 'delete' && !confirm('Видалити оголошення з каналу і сайту?')) return;
-    if ((act === 'ban' || act === 'rban') && !confirm('Заблокувати автора назавжди і видалити всі його оголошення?')) return;
-    if (act.charAt(0) === 'r' && act !== 'reject') url = '/api/admin/report/' + id + '/' + act.slice(1);
+    if ((act === 'ban' || act === 'rban' || act === 'spban') && !confirm('Заблокувати назавжди і видалити всі оголошення?')) return;
+    if (act === 'spbanall' && !confirm('Заблокувати всі пов’язані акаунти назавжди і видалити їхні оголошення?')) return;
+    if (act.indexOf('sp') === 0) url = '/api/admin/suspect/' + id + '/' + act.slice(2);
+    else if (act.charAt(0) === 'r' && act !== 'reject') url = '/api/admin/report/' + id + '/' + act.slice(1);
     else url = '/api/admin/ad/' + id + '/' + act;
     if (act === 'reject') { var sel = document.querySelector('[data-reason="' + id + '"]'); payload.reason = sel ? sel.value : 'rules'; }
     a.disabled = true;

@@ -6,6 +6,7 @@ import {
   upsertUser, getUser, getSetting, setSetting, isStaffId, logAction, logEvent, groupId, getCfg,
   send, sendHtml, answer, mainMenu, userLabel,
 } from './common.js';
+import { normalizeText, nameLooksLikeAd, flagSuspect } from './protect.js';
 
 const AUTO_MUTE_AFTER = 3;          // порушень за добу
 const AUTO_MUTE_SECONDS = 3600;     // 1 година
@@ -100,6 +101,13 @@ export async function onJoinRequest(env, req) {
     return casBan(env, gid, user);
   }
 
+  // An ad in the display name ("💰 Заробіток @xxx"): not let in, the owner sees it in "Підозрілі".
+  if (nameLooksLikeAd(from, await getStopWords(env))) {
+    await tg(env, 'declineChatJoinRequest', { chat_id: gid, user_id: from.id });
+    await logEvent(env, 'jr_fail', from.id, 'name_ad');
+    return flagSuspect(env, from.id, 'name_ad', `заявку відхилено: «${`${from.first_name || ''} ${from.last_name || ''}`.trim()}»`);
+  }
+
   if ((await getCfg(env, 'captcha_on')) !== '1') {
     await tg(env, 'approveChatJoinRequest', { chat_id: gid, user_id: from.id });
     return logEvent(env, 'jr_ok', from.id, 'no_captcha');
@@ -164,6 +172,10 @@ export async function onJoined(env, gid, member) {
   await env.DB.prepare("UPDATE group_invites SET status = 'joined' WHERE invitee_id = ? AND status = 'pending'").bind(member.id).run();
   if (user.isStaff) return;
   if (await casBanned(member.id)) return casBan(env, gid, member);
+  if (nameLooksLikeAd(member, await getStopWords(env))) {
+    await tg(env, 'restrictChatMember', { chat_id: gid, user_id: member.id, permissions: NO_PERMS, use_independent_chat_permissions: true });
+    return flagSuspect(env, member.id, 'name_ad', `обмежено при вступі: «${`${member.first_name || ''} ${member.last_name || ''}`.trim()}»`);
+  }
 
   const hours = Number(await getCfg(env, 'newbie_hours')) || 0;
   if (hours > 0) {
@@ -232,7 +244,11 @@ async function violationOf(env, msg) {
   }
   if (msg.forward_from_chat && String(msg.forward_from_chat.id) !== String(env.CHANNEL_ID)) return 'пересилання з інших каналів заборонене';
   if (text && hasForeignLink(env, text, entities)) return 'посилання в чаті заборонені';
-  if ((await getStopWords(env)).some((w) => low.includes(w))) return 'схоже на рекламу або спам';
+  const norm = normalizeText(text);
+  if ((await getStopWords(env)).some((w) => low.includes(w) || norm.includes(w))) return 'схоже на рекламу або спам';
+  // Inline bots of others and messages with link buttons are a classic way to sneak ads past text filters.
+  if (msg.via_bot && String(msg.via_bot.username || '').toLowerCase() !== String(env.BOT_USERNAME || '').toLowerCase()) return 'повідомлення через сторонніх ботів заборонені';
+  if (msg.reply_markup && msg.reply_markup.inline_keyboard && msg.reply_markup.inline_keyboard.length) return 'кнопки з посиланнями в чаті заборонені';
   const letters = (text.match(/\p{L}/gu) || []).length;
   if (letters >= 10 && (text.match(FOREIGN_RE) || []).length / letters > 0.3) return 'схоже на спам';
   if (text && (await hasForeignChannelMention(env, text, entities))) return 'реклама інших каналів заборонена';

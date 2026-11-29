@@ -7,6 +7,7 @@ import {
 import { notifyAlerts } from '../community.js';
 import { closeReport, applyBan, deleteReportedAd, RR_UA } from '../staff.js';
 import { publicAd, memberCounts } from './data.js';
+import { SUSPECT_KIND } from '../protect.js';
 
 const REASONS = ['spam', 'forbidden', 'incomplete', 'duplicate', 'rules'];
 
@@ -64,6 +65,7 @@ async function stats(env) {
     active: await one("SELECT COUNT(*) AS n FROM ads WHERE status = 'published'"),
     pending: await one("SELECT COUNT(*) AS n FROM ads WHERE status = 'pending'"),
     reports: await one("SELECT COUNT(*) AS n FROM reports WHERE status != 'closed'"),
+    suspects: await one("SELECT COUNT(*) AS n FROM suspects WHERE status = 'open'"),
     week: {
       ads: await one('SELECT COUNT(*) AS n FROM ads WHERE created_at > ?', week),
       published: await one('SELECT COUNT(*) AS n FROM ads WHERE published_at > ?', week),
@@ -105,7 +107,46 @@ export async function handleAdmin(env, request, path, owner, json, fail) {
     return json({ ok: true, reports: list });
   }
 
-  let m = path.match(/^\/api\/admin\/report\/(\d+)\/(dismiss|delad|ban)$/);
+  if (path === '/api/admin/suspects') {
+    const { results } = await env.DB.prepare("SELECT * FROM suspects WHERE status IN ('open','watch') ORDER BY updated_at DESC LIMIT 60").all();
+    const info = async (id) => {
+      const u = await getUser(env, id);
+      const ads = await env.DB.prepare("SELECT COUNT(*) AS n FROM ads WHERE user_id = ? AND status IN ('pending','published')").bind(id).first();
+      return { ...authorInfo(u, id), ads: ads.n };
+    };
+    const list = [];
+    for (const r of results) {
+      const related = [];
+      for (const id of JSON.parse(r.related || '[]').slice(0, 10)) related.push(await info(id));
+      list.push({ id: r.id, kind: r.kind, label: SUSPECT_KIND[r.kind] || r.kind, detail: r.detail, hits: r.hits, status: r.status,
+        at: r.updated_at || r.created_at, user: await info(r.user_id), related });
+    }
+    return json({ ok: true, suspects: list });
+  }
+
+  let m = path.match(/^\/api\/admin\/suspect\/(\d+)\/(ok|watch|ban|banall)$/);
+  if (m && method === 'POST') {
+    const r = await env.DB.prepare('SELECT * FROM suspects WHERE id = ?').bind(Number(m[1])).first();
+    if (!r) return fail('not_found', 404);
+    if (m[2] === 'ok') {
+      await env.DB.prepare("UPDATE suspects SET status = 'ok', updated_at = ? WHERE user_id = ? AND kind = ?").bind(now(), r.user_id, r.kind).run();
+      return json({ ok: true, msg: 'Позначено: все гаразд' });
+    }
+    if (m[2] === 'watch') {
+      await env.DB.prepare("UPDATE suspects SET status = 'watch', updated_at = ? WHERE id = ?").bind(now(), r.id).run();
+      return json({ ok: true, msg: 'Стежимо: нові сигнали прийдуть вам у бот' });
+    }
+    const ids = m[2] === 'banall' ? [r.user_id, ...JSON.parse(r.related || '[]')] : [r.user_id];
+    const out = [];
+    for (const id of [...new Set(ids)]) {
+      if (String(id) === String(owner.id)) continue;
+      out.push(await applyBan(env, staff, id, 'spam', null, true));
+      await env.DB.prepare("UPDATE suspects SET status = 'banned', updated_at = ? WHERE user_id = ? AND status IN ('open','watch')").bind(now(), id).run();
+    }
+    return json({ ok: true, msg: `Заблоковано акаунтів: ${out.length}` });
+  }
+
+  m = path.match(/^\/api\/admin\/report\/(\d+)\/(dismiss|delad|ban)$/);
   if (m && method === 'POST') {
     const rid = Number(m[1]);
     const rep = await env.DB.prepare('SELECT * FROM reports WHERE id = ?').bind(rid).first();
