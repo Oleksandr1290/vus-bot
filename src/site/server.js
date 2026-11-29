@@ -4,7 +4,7 @@ import { tg, getSetting, logEvent } from '../common.js';
 import { donationsOn } from '../community.js';
 import { handleApi, currentUser } from './api.js';
 import { activeAds, oneAd, publicAd, fxRates, memberCounts, weekCounts, popularCombos, subCombos, parseLanding } from './data.js';
-import { homePage, adPage, docPage, sitemap, adminPage, ASSET_VERSION } from './page.js';
+import { homePage, adPage, docPage, sitemap, adminPage, wheelPage, ASSET_VERSION } from './page.js';
 import { SITE_T } from './i18n.js';
 import APP_CSS from './app.css.txt';
 import APP_JS from './app.js.txt';
@@ -88,11 +88,13 @@ export async function handleSite(request, env, ctx) {
   }
   if (path === '/rules' || path === '/privacy') return html(docPage(env, { lang, kind: path.slice(1), donate }));
 
+  if (path === '/koleso') return html(wheelPage(env, { lang, donate }));
+
   if (path === '/admin') {
     const u = await currentUser(env, request);
     if (!u || !u.isOwner) return html(adPage(env, { lang, ad: null, donate }), 404);
     const adId = Number(url.searchParams.get('ad')) || null;
-    const tab = ['queue', 'reports', 'suspects', 'find', 'stats'].includes(url.searchParams.get('tab')) ? url.searchParams.get('tab') : null;
+    const tab = ['queue', 'reports', 'suspects', 'wheel', 'find', 'stats'].includes(url.searchParams.get('tab')) ? url.searchParams.get('tab') : null;
     return html(adminPage(env, { lang, adId, tab }));
   }
 

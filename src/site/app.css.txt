@@ -404,3 +404,27 @@
   .cat-r.all{font-weight:700}
   @media (max-width:719px){ .cat-grid{grid-template-columns:1fr} .cat-left{border-right:0;padding-right:0;border-bottom:1px solid rgba(27,32,29,.12);padding-bottom:10px} .cat-right{grid-template-columns:1fr} }
   select.bad{border-color:#B3261E!important;box-shadow:0 0 0 3px rgba(179,38,30,.15)}
+  /* 🎡 wheel */
+  .wheel-wrap{max-width:900px}
+  .wheel-box{position:relative;width:min(420px,88vw);margin:18px auto 8px}
+  .wheel-box svg{width:100%;height:auto;display:block;filter:drop-shadow(0 10px 24px rgba(0,0,0,.18))}
+  .wheel-box svg text{font-family:'Golos Text',sans-serif}
+  #wheel-g{transform-origin:0 0}
+  .wheel-pointer{position:absolute;left:50%;top:-14px;transform:translateX(-50%);font-size:34px;color:#1B201D;z-index:2;line-height:1}
+  .wheel-status{text-align:center;margin:14px 0 8px;font-size:17px}
+  .wheel-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-bottom:10px}
+  .big-spin{font-size:20px;padding:16px 40px}
+  .wheel-result{text-align:center;background:#FFF6D6;border-radius:14px;padding:16px;margin:10px auto;max-width:520px;font-size:18px}
+  .wheel-cols{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:22px}
+  .wheel-cols h3,#wheel-coupons h3{font:700 18px var(--body);margin:0 0 10px}
+  table.odds{width:100%;border-collapse:collapse;font-size:15px}
+  table.odds td{padding:6px 4px;border-bottom:1px solid rgba(27,32,29,.1)}
+  table.odds td:last-child{text-align:right;font-weight:700}
+  .winners{list-style:none;margin:0;padding:0;font-size:15px}
+  .winners li{padding:6px 0;border-bottom:1px solid rgba(27,32,29,.08)}
+  .wheel-rules{margin-top:20px;font-size:15px}
+  .wheel-rules summary{cursor:pointer;font-weight:700}
+  #wheel-coupons{margin-top:16px}
+  @media (max-width:719px){ .wheel-cols{grid-template-columns:1fr} }
+  .wheel-intro{color:var(--graphite);font-size:16px;line-height:1.5;margin:6px 0 0;max-width:60ch}
+  .fab[hidden]{display:none!important}

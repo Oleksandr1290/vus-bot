@@ -9,7 +9,8 @@ import { contactKeys, contactLimit, afterSubmit, flagSuspect } from '../protect.
 import { parsePrice, categoryByKey, subcatByKey, COUNTRIES } from '../data.js';
 import { membership, notifyAlerts, createIdea, donationsOn } from '../community.js';
 import { createReport } from '../staff.js';
-import { verifyTelegramLogin, makeSessionCookie, clearSessionCookie, sessionUserId, visitorHash } from './auth.js';
+import { verifyTelegramLogin, verifyWebAppData, makeSessionCookie, clearSessionCookie, sessionUserId, visitorHash } from './auth.js';
+import { wheelOn, sectors, fund, eligibility, spinsInfo, spin, useCoupon, winners, couponsOf, PRIZES } from '../wheel.js';
 import { limitsFor, publicAd, oneAd, countryByName } from './data.js';
 import { LEVELS } from '../common.js';
 
@@ -249,6 +250,39 @@ export async function handleApi(env, request, path) {
     await logEvent(env, 'site_login', user.id);
     return json(await meInfo(env, user), 200, { 'set-cookie': await makeSessionCookie(env, user.id, user.sess_ver || 0, user.isStaff) });
   }
+  if (path === '/api/tg-webapp-login' && method === 'POST') {
+    const b = await body();
+    const tgUser = await verifyWebAppData(env, b.initData);
+    if (!tgUser) return fail('login', 401);
+    const user = await upsertUser(env, { id: tgUser.id, first_name: tgUser.first_name, username: tgUser.username }, { detect: true });
+    if (user.banned) return fail('banned', 403);
+    await refreshPhoto(env, user, tgUser.photo_url, true);
+    user.isOwner = isOwner(env, user.id);
+    await logEvent(env, 'site_login', user.id, 'miniapp');
+    return json(await meInfo(env, user), 200, { 'set-cookie': await makeSessionCookie(env, user.id, user.sess_ver || 0, user.isStaff) });
+  }
+
+  // 🎡 Wheel: public part (sectors, odds, fund, winners) + personal part when logged in.
+  if (path === '/api/wheel') {
+    const out = { ok: true, on: await wheelOn(env), sectors: (await sectors(env)).map((x) => ({ key: x.key, chance: x.chance, label: PRIZES[x.key].ua, short: PRIZES[x.key].short })),
+      fund: await fund(env), winners: await winners(env, 15), me: null };
+    if (u) {
+      const el = await eligibility(env, u);
+      const ads = await env.DB.prepare("SELECT id, title FROM ads WHERE user_id = ? AND status = 'published' ORDER BY id DESC LIMIT 10").bind(u.id).all();
+      out.me = { eligible: el, spins: el.ok ? await spinsInfo(env, u.id) : null, coupons: await couponsOf(env, u.id), ads: ads.results };
+    }
+    return json(out);
+  }
+  if (path === '/api/wheel/spin' && method === 'POST') {
+    if (!u) return fail('auth', 401);
+    return json(await spin(env, u));
+  }
+  if (path === '/api/wheel/use' && method === 'POST') {
+    if (!u) return fail('auth', 401);
+    const b = await body();
+    return json(await useCoupon(env, u, Number(b.coupon), Number(b.ad)));
+  }
+
   if (path === '/api/logout' && method === 'POST') return json({ ok: true }, 200, { 'set-cookie': clearSessionCookie() });
   if (path === '/api/logout-all' && method === 'POST') {
     if (u) await env.DB.prepare('UPDATE users SET sess_ver = sess_ver + 1 WHERE id = ?').bind(u.id).run();

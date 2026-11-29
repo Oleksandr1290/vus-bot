@@ -2,12 +2,14 @@
 
 import {
   tg, now, DAY, t, esc, getUser, getAd, publishAd, removeFromChannel, sendPost, channelKeyboard, buildPost,
-  adminCard, postLink, previewOpts, logAction, logEvent, send, levelOf, adNo, whoName,
+  adminCard, postLink, previewOpts, refreshChannelPost, logAction, logEvent, send, levelOf, adNo, whoName,
 } from '../common.js';
 import { notifyAlerts } from '../community.js';
 import { closeReport, applyBan, deleteReportedAd, RR_UA } from '../staff.js';
 import { publicAd, memberCounts } from './data.js';
 import { SUSPECT_KIND } from '../protect.js';
+import { chances, setChances, fund, addFund, sectors, decidePaid, unpin, weekSummary, winners, PRIZES, DEFAULT_CHANCES, wheelOn } from '../wheel.js';
+import { getCfg, setCfg } from '../common.js';
 
 const REASONS = ['spam', 'forbidden', 'incomplete', 'duplicate', 'rules'];
 
@@ -26,23 +28,6 @@ async function fullAd(env, ad) {
     channel: ids.length ? postLink(env, ids[0]) : null, openReports: reports ? reports.n : 0,
     author: authorInfo(author, ad.user_id),
   };
-}
-
-// Re-renders the channel post in place (after the star changes).
-async function refreshChannelPost(env, ad) {
-  const ids = JSON.parse(ad.channel_msg_ids || '[]');
-  if (!ids.length) return;
-  const html = buildPost(ad, env);
-  if (ad.channel_kind === 'preview') {
-    await tg(env, 'editMessageText', { chat_id: env.CHANNEL_ID, message_id: ids[0], text: html, parse_mode: 'HTML',
-      reply_markup: channelKeyboard(env, ad.id), ...previewOpts(env, JSON.parse(ad.photos || '[]')[0]) });
-  } else if (ad.channel_kind === 'text' || ad.channel_kind === 'mixed') {
-    await tg(env, 'editMessageText', { chat_id: env.CHANNEL_ID, message_id: ids[ids.length - 1], text: html, parse_mode: 'HTML',
-      disable_web_page_preview: true, reply_markup: channelKeyboard(env, ad.id) });
-  } else {
-    await tg(env, 'editMessageCaption', { chat_id: env.CHANNEL_ID, message_id: ids[0], caption: html, parse_mode: 'HTML',
-      ...(ad.channel_kind === 'photo' ? { reply_markup: channelKeyboard(env, ad.id) } : {}) });
-  }
 }
 
 async function markAdminCard(env, ad, status) {
@@ -105,6 +90,42 @@ export async function handleAdmin(env, request, path, owner, json, fail) {
       });
     }
     return json({ ok: true, reports: list });
+  }
+
+  if (path === '/api/admin/wheel') {
+    const { results: pending } = await env.DB.prepare("SELECT * FROM wheel_spins WHERE status = 'pending' ORDER BY id DESC LIMIT 20").all();
+    const pend = [];
+    for (const p of pending) pend.push({ id: p.id, prize: PRIZES[p.prize].short, note: p.note, ts: p.created_at, user: authorInfo(await getUser(env, p.user_id), p.user_id) });
+    const pins = [];
+    const { results: pr } = await env.DB.prepare("SELECT * FROM wheel_coupons WHERE kind = 'pin' AND status IN ('active','queued') ORDER BY id").all();
+    for (const c of pr) pins.push({ id: c.id, status: c.status, ad: c.ad_id ? '#' + adNo(c.ad_id) : null, until: c.until, user: authorInfo(await getUser(env, c.user_id), c.user_id) });
+    const { results: log } = await env.DB.prepare('SELECT * FROM wheel_fund_log ORDER BY id DESC LIMIT 10').all();
+    return json({ ok: true, on: await wheelOn(env), chances: await chances(env), defaults: DEFAULT_CHANCES,
+      prizes: Object.fromEntries(Object.entries(PRIZES).map(([k, v]) => [k, v.ua])), sectors: await sectors(env), fund: await fund(env),
+      week: await weekSummary(env), pending: pend, pins, fundLog: log, winners: await winners(env, 10) });
+  }
+  if (path === '/api/admin/wheel/config' && method === 'POST') {
+    const b = await body();
+    if (b.on === true || b.on === false) await setCfg(env, 'wheel_on', b.on ? '1' : '0');
+    if (b.chances && typeof b.chances === 'object') await setChances(env, b.chances);
+    return json({ ok: true, msg: 'Збережено' });
+  }
+  if (path === '/api/admin/wheel/fund' && method === 'POST') {
+    const b = await body();
+    const d = Math.round(Number(b.delta) || 0);
+    if (!d) return fail('delta');
+    await addFund(env, d, `вручну власником: ${String(b.reason || '').slice(0, 100)}`);
+    return json({ ok: true, msg: `Фонд: ${await fund(env)} ⭐` });
+  }
+  let w = path.match(/^\/api\/admin\/wheel\/spin\/(\d+)\/(give|deny)$/);
+  if (w && method === 'POST') return json(await decidePaid(env, Number(w[1]), w[2] === 'give', owner.id));
+  w = path.match(/^\/api\/admin\/wheel\/pin\/(\d+)\/unpin$/);
+  if (w && method === 'POST') {
+    const c = await env.DB.prepare('SELECT * FROM wheel_coupons WHERE id = ?').bind(Number(w[1])).first();
+    if (!c) return fail('not_found', 404);
+    if (c.status === 'active') await unpin(env, c, 'власник відкріпив');
+    else await env.DB.prepare("UPDATE wheel_coupons SET status = 'new', ad_id = NULL WHERE id = ?").bind(c.id).run();
+    return json({ ok: true, msg: 'Відкріплено' });
   }
 
   if (path === '/api/admin/suspects') {

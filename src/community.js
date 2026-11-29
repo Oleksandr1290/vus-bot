@@ -281,9 +281,12 @@ export async function onDonateButton(env, user, cq, parts) {
 
 export const onPreCheckout = (env, q) => tg(env, 'answerPreCheckoutQuery', { pre_checkout_query_id: q.id, ok: true });
 
+import { onDonationStars } from './wheel.js';
+
 export async function onPayment(env, user, msg) {
   const p = msg.successful_payment;
   await logEvent(env, 'donation', user.id, `${p.total_amount} ${p.currency}`);
+  if (p.currency === 'XTR') await onDonationStars(env, user.id, p.total_amount);
   await send(env, user.id, tx(user.lang || 'ua', 'don_thanks'));
   if (env.OWNER_ID) await send(env, env.OWNER_ID, `☕ Новий донат: ${p.total_amount} ⭐ від ${whoName(user)}. Дякую спільноті!`);
 }

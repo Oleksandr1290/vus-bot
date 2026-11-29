@@ -319,6 +319,8 @@ export async function onStatsButton(env, user, cq, parts) {
 
 const MILESTONES = [50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000];
 
+import { weekSummary } from './wheel.js';
+
 async function weeklyGroupPost(env, from, to) {
   const gid = await groupId(env);
   if (!gid) return;
@@ -344,6 +346,10 @@ async function weeklyGroupPost(env, from, to) {
       : `За цей тиждень до ВУС приєдналося ${newPeople} ${plural(newPeople, 'нова людина', 'нові людини', 'нових людей')} 🔥`);
     L.push(`📢 Опубліковано оголошень: ${published}`);
     L.push(`👥 Нас уже: ${total}`);
+    try {
+      const w = await weekSummary(env);
+      if (w.spins) L.push(`🎡 Колесо цього тижня: ${w.spins} ${plural(w.spins, 'обертання', 'обертання', 'обертань')}, ${w.prizes} ${plural(w.prizes, 'приз', 'призи', 'призів')}${w.pins ? `, ${w.pins} «Оголошення тижня»` : ''}`);
+    } catch (e) { /* wheel not used yet */ }
     if (top.length) {
       const names = top.map((x) => esc(x.name));
       const list = names.length === 1 ? names[0] : names.slice(0, -1).join(', ') + ' і ' + names[names.length - 1];

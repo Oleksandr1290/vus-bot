@@ -20,6 +20,7 @@ import { cronWeekly } from './stats.js';
 import { cronNight } from './ai.js';
 import { isSiteRequest, handleSite } from './site/server.js';
 import { contactKeys, contactLimit, afterSubmit, cronSuspectDigest, cronHideMembersHint } from './protect.js';
+import { onWheelButton, cronWheel, wheelOn } from './wheel.js';
 import {
   requireMembership, askIdea, onIdeaText, onIdeaButton, onIdeaReplyInput, askDeleteData, onDeleteDataButton,
   showDonate, onDonateButton, onPreCheckout, onPayment, cronDonations, donationsOn,
@@ -63,13 +64,13 @@ export default {
         allowed_updates: ['message', 'edited_message', 'callback_query', 'chat_member', 'my_chat_member', 'chat_join_request', 'pre_checkout_query'],
       });
       const cmds = [];
-      const pub = (a, b, c, d, e) => [
+      const pub = (a, b, c, d, e, f) => [
         { command: 'start', description: a }, { command: 'alerts', description: b }, { command: 'idea', description: c },
-        { command: 'donate', description: d }, { command: 'deletedata', description: e },
+        { command: 'koleso', description: f }, { command: 'donate', description: d }, { command: 'deletedata', description: e },
       ];
-      cmds.push(await tg(env, 'setMyCommands', { commands: pub('Головне меню', 'Сповіщення про нові оголошення', 'Запропонувати ідею', 'Подякувати власнику', 'Видалити мої дані') }));
-      cmds.push(await tg(env, 'setMyCommands', { commands: pub('Главное меню', 'Уведомления о новых объявлениях', 'Предложить идею', 'Поблагодарить владельца', 'Удалить мои данные'), language_code: 'ru' }));
-      cmds.push(await tg(env, 'setMyCommands', { commands: pub('Main menu', 'New-ad alerts', 'Suggest an idea', 'Thank the owner', 'Delete my data'), language_code: 'en' }));
+      cmds.push(await tg(env, 'setMyCommands', { commands: pub('Головне меню', 'Сповіщення про нові оголошення', 'Запропонувати ідею', 'Подякувати ВУС', 'Видалити мої дані', 'Колесо фортуни') }));
+      cmds.push(await tg(env, 'setMyCommands', { commands: pub('Главное меню', 'Уведомления о новых объявлениях', 'Предложить идею', 'Поблагодарить ВУС', 'Удалить мои данные', 'Колесо фортуны'), language_code: 'ru' }));
+      cmds.push(await tg(env, 'setMyCommands', { commands: pub('Main menu', 'New-ad alerts', 'Suggest an idea', 'Thank VUS', 'Delete my data', 'Wheel of fortune'), language_code: 'en' }));
       return Response.json({ webhook: hook, commands: cmds.map((c) => c.ok) });
     }
 
@@ -86,6 +87,7 @@ export default {
         await runCron(env);
         try {
           await cronSuspectDigest(env);
+          await cronWheel(env);
           await cronHideMembersHint(env, await groupId(env));
           const day = Math.floor(Date.now() / 86400000);
           await env.DB.prepare('DELETE FROM site_hits WHERE day < ?').bind(day - 1).run();
@@ -165,6 +167,7 @@ async function onPrivateMessage(msg, env) {
     if (cmd === 'idea') { await clearSession(env, user.id); return askIdea(env, user); }
     if (cmd === 'alerts') { await clearSession(env, user.id); return showAlerts(env, user); }
     if (cmd === 'donate') return showDonate(env, user);
+    if (cmd === 'koleso') return showWheelLink(env, user);
     if (cmd === 'deletedata') { await clearSession(env, user.id); return askDeleteData(env, user); }
     if (user.isStaff) {
       await clearSession(env, user.id);
@@ -210,6 +213,12 @@ async function showAdByNumber(env, user, id) {
   return send(env, user.id, `🔢 #${adNo(ad.id)}${status}`, rows.length ? { reply_markup: { inline_keyboard: rows } } : {});
 }
 
+async function showWheelLink(env, user) {
+  if (!env.SITE_URL || !(await wheelOn(env))) return send(env, user.id, '🎡 Колесо зараз вимкнене.');
+  return send(env, user.id, '🎡 Колесо фортуни ВУС: крутіть безкоштовно раз на тиждень, а за кожного запрошеного друга отримуйте бонусне обертання (до 3 на тиждень).',
+    { reply_markup: { inline_keyboard: [[{ text: '🎡 Крутити колесо', web_app: { url: `${env.SITE_URL}/koleso` } }]] } });
+}
+
 async function onMenu(env, user, key) {
   switch (key) {
     case 'menu_new': return startAd(env, user);
@@ -225,6 +234,7 @@ async function onMenu(env, user, key) {
         [{ text: { ua: '🔔 Сповіщення', ru: '🔔 Уведомления', en: '🔔 Alerts' }[L] || '🔔', callback_data: 'com:alerts' },
          { text: t(L, 'menu_idea'), callback_data: 'com:idea' }],
       ];
+      if (env.SITE_URL && (await wheelOn(env))) kb.push([{ text: { ua: '🎡 Колесо фортуни', ru: '🎡 Колесо фортуны', en: '🎡 Wheel of fortune' }[L] || '🎡', web_app: { url: `${env.SITE_URL}/koleso` } }]);
       if (await donationsOn(env)) kb.push([{ text: { ua: '☕ Подякувати', ru: '☕ Поблагодарить', en: '☕ Say thanks' }[L] || '☕', callback_data: 'com:donate' }]);
       kb.push([{ text: t(L, 'change_lang'), callback_data: 'lang:menu' }]);
       return send(env, user.id, t(L, 'help', {
@@ -804,6 +814,8 @@ async function onCallback(cq, env) {
   }
 
   const user = await upsertUser(env, cq.from);
+
+  if (parts[0] === 'wh') return onWheelButton(env, user, cq, parts);
 
   // "Це не я": ends every website session of this account at once.
   if (cq.data === 'sec:killall') {

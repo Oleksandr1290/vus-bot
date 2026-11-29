@@ -172,6 +172,7 @@ window.onTelegramAuth = function (user) {
   api('/api/login', { body: user }).then(function (r) {
     if (!r || !r.ok) { toast(r && r.error === 'banned' ? tr('banned') : tr('login_err')); return; }
     setMe(r);
+    if (D.page === 'wheel') { if ($('dlg-post').open) $('dlg-post').close(); if (window.loadWheel) window.loadWheel(); return; }
     if ($('dlg-post').open) { state.step = state.member && state.member.ch && state.member.gr ? 2 : 1; drawPost(); }
     if ($('dlg-cab').open) openCab();
   });
@@ -530,6 +531,104 @@ if (D.page === 'ad' && D.ad) {
   };
 }
 
+// ── 🎡 wheel of fortune (/koleso, also a Telegram Mini App) ──
+if (D.page === 'wheel') (function () {
+  var COLORS = ['#2E7D5B', '#F2C94C', '#2F80ED', '#EB5757', '#9B51E0', '#F2994A', '#27AE60', '#56CCF2', '#BB6BD9'];
+  var data = null, rot = 0, busy = false;
+  [].forEach.call(document.querySelectorAll('.fab'), function (f) { f.hidden = true; });
+  var tgApp = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
+  if (tgApp) { try { tgApp.ready(); tgApp.expand(); } catch (e) {} }
+  var pt = function (r, deg) { var a = deg * Math.PI / 180; return (r * Math.sin(a)).toFixed(2) + ',' + (-r * Math.cos(a)).toFixed(2); };
+  function draw(sectors) {
+    var n = sectors.length, a = 360 / n, out = '<g id="wheel-g" style="transform:rotate(' + rot + 'deg)">';
+    sectors.forEach(function (s, i) {
+      var a0 = i * a, a1 = a0 + a, mid = a0 + a / 2;
+      out += '<path d="M0,0 L' + pt(100, a0) + ' A100,100 0 ' + (a > 180 ? 1 : 0) + ',1 ' + pt(100, a1) + ' Z" fill="' + COLORS[i % COLORS.length] + '" stroke="#fff" stroke-width="1.2"/>';
+      var parts = s.short.split(' '), emoji = parts.shift(), word = parts.join(' ');
+      out += '<g transform="rotate(' + mid + ')"><text x="0" y="-74" text-anchor="middle" font-size="15">' + esc(emoji) + '</text>' +
+        '<text x="0" y="-58" text-anchor="middle" font-size="' + (word.length > 10 ? 5.6 : 7.2) + '" font-weight="700" fill="#fff">' + esc(word.slice(0, 18)) + '</text></g>';
+    });
+    out += '</g><circle r="16" fill="#1B201D"/><text y="5" text-anchor="middle" font-size="13" fill="#fff" font-weight="700">ВУС</text>';
+    $('wheel').innerHTML = out;
+  }
+  function status(html) { $('wheel-status').innerHTML = html; }
+  function render() {
+    var d = data;
+    draw(d.sectors);
+    $('wheel-odds').innerHTML = d.sectors.map(function (s) { return '<tr><td>' + esc(s.label) + '</td><td>' + s.chance + '%</td></tr>'; }).join('');
+    $('wheel-fund').textContent = '💎 Призовий фонд: ' + d.fund + ' ⭐ · 50% донатів зірками йде на призи';
+    $('wheel-winners').innerHTML = d.winners.length ? d.winners.map(function (w) {
+      return '<li><b>' + esc(w.name) + '</b>' + (w.city ? ', ' + esc(w.city) : '') + ' · ' + esc(w.label) + ' · <span class="sm">' + ago(Math.floor((Date.now() / 1000 - w.ts) / 3600)) + '</span></li>';
+    }).join('') : '<li class="sm">Тут з’являться перші переможці.</li>';
+    var act = '';
+    if (!d.on) status('Колесо тимчасово вимкнене.');
+    else if (!d.me) { status('Увійдіть через Telegram, щоб крутити.'); act = '<button class="btn" type="button" data-wheel-login>' + TG_ICON + ' ' + tr('login') + '</button>'; }
+    else {
+      var el = d.me.eligible;
+      if (!el.ok && el.reason === 'membership') {
+        status('Крутити можуть учасники спільноти: підпишіться на канал і вступіть у групу.');
+        act = '<a class="ghost" href="https://t.me/' + D.channel + '" target="_blank" rel="noopener">' + tr('join_ch') + '</a> <a class="ghost" href="https://t.me/' + D.group + '" target="_blank" rel="noopener">' + tr('join_gr') + '</a>';
+      } else if (!el.ok && el.reason === 'days') status('🎡 Колесо відкриється для вас через ' + pl(el.daysLeft, 'days_n') + '. Ми нагадаємо в боті.');
+      else if (!el.ok) status('Колесо недоступне для вашого акаунта.');
+      else {
+        var sp = d.me.spins;
+        if (sp.left > 0) {
+          status('Доступно обертань: <b>' + sp.left + '</b>' + (sp.bonus ? ' (з них бонусних за друзів: ' + sp.bonus + ')' : ''));
+          act = '<button class="btn big-spin" type="button" id="spin">🎡 Крутити</button>';
+        } else {
+          status('Обертання на цей тиждень використано. Нове з понеділка.<br><span class="sm">Запросіть друга, і коли його зарахують, отримаєте бонусне обертання.</span>');
+          act = '<a class="ghost" href="https://t.me/' + D.bot + '" target="_blank" rel="noopener">👥 Отримати посилання для друзів</a>';
+        }
+      }
+      var cs = d.me.coupons || [];
+      $('wheel-coupons').innerHTML = cs.length ? '<h3>🎟 Ваші призи</h3>' + cs.map(function (c) {
+        if (c.status === 'active') return '<div class="adm-card"><b>' + esc(c.label) + '</b><p class="sm">діє до ' + new Date(c.until * 1000).toLocaleDateString('uk-UA') + '</p></div>';
+        if (c.status === 'queued') return '<div class="adm-card"><b>' + esc(c.label) + '</b><p class="sm">у черзі на закріп</p></div>';
+        var opts = (d.me.ads || []).map(function (a) { return '<option value="' + a.id + '">#' + String(a.id).padStart(8, '0') + ' ' + esc(a.title.slice(0, 40)) + '</option>'; }).join('');
+        return '<div class="adm-card"><b>' + esc(c.label) + '</b><p class="sm">купон діє до ' + new Date(c.expires * 1000).toLocaleDateString('uk-UA') + '</p>' +
+          (opts ? '<div class="adm-acts"><select data-cpad="' + c.id + '">' + opts + '</select><button class="btn" type="button" data-cpuse="' + c.id + '">Застосувати</button></div>' : '<p class="sm">Застосуєте, коли у вас буде опубліковане оголошення.</p>') + '</div>';
+      }).join('') : '';
+    }
+    $('wheel-actions').innerHTML = act;
+    if ($('spin')) $('spin').onclick = doSpin;
+  }
+  function load() { return api('/api/wheel').then(function (r) { if (r && r.ok) { data = r; render(); } }); }
+  window.loadWheel = load;
+  function doSpin() {
+    if (busy) return; busy = true; $('spin').disabled = true; $('wheel-result').hidden = true;
+    api('/api/wheel/spin', { body: {} }).then(function (r) {
+      if (!r || !r.ok) { busy = false; toast(r && r.error === 'no_spins' ? 'Обертання вже використано' : 'Не вдалося. Спробуйте ще раз.'); load(); return; }
+      var idx = 0; data.sectors.forEach(function (s, i) { if (s.key === r.sector) idx = i; });
+      var a = 360 / data.sectors.length, center = idx * a + a / 2, jitter = (Math.random() - 0.5) * a * 0.6;
+      var target = rot - (rot % 360) + 360 * 6 + (360 - center) + jitter;
+      rot = target;
+      var g = $('wheel-g');
+      var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      g.style.transition = reduce ? 'none' : 'transform 4.6s cubic-bezier(.12,.68,.16,1)';
+      g.style.transform = 'rotate(' + rot + 'deg)';
+      setTimeout(function () {
+        busy = false;
+        var res = $('wheel-result');
+        res.innerHTML = r.prize === 'nothing' ? '🙂 Цього разу без призу. Пощастить наступного разу!' : '🎉 <b>' + esc(r.label) + '</b>' + (r.note ? '<br><span class="sm">' + esc(r.note) + '</span>' : '') + (r.prize !== 'extra' && r.prize !== 'nothing' ? '<br><span class="sm">Деталі надіслали вам у бот.</span>' : '');
+        res.hidden = false;
+        if (tgApp && tgApp.HapticFeedback) try { tgApp.HapticFeedback.notificationOccurred('success'); } catch (e) {}
+        var keep = rot; load().then(function () { rot = keep; });
+      }, reduce ? 300 : 4800);
+    });
+  }
+  document.addEventListener('click', function (e) {
+    if (e.target.closest('[data-wheel-login]')) { state.step = 0; drawPost(); openDlg('dlg-post'); return; }
+    var u = e.target.closest('[data-cpuse]');
+    if (u) {
+      var id = u.getAttribute('data-cpuse'), ad = document.querySelector('[data-cpad="' + id + '"]').value;
+      api('/api/wheel/use', { body: { coupon: id, ad: ad } }).then(function (r) { toast(r && r.ok ? r.msg : r && r.error === 'week_limit' ? 'Це оголошення вже отримувало приз цього тижня' : 'Не вдалося застосувати'); load(); });
+    }
+  });
+  // Inside Telegram: log in silently with the Mini App data, no button needed.
+  if (tgApp) api('/api/tg-webapp-login', { body: { initData: tgApp.initData } }).then(function (r) { if (r && r.ok) setMe(r); load(); });
+  else load();
+})();
+
 // ── owner admin panel (/admin) ──
 if (D.page === 'admin') (function () {
   var tab = D.adId ? 'find' : (D.tab || 'queue'), reasons = [];
@@ -587,6 +686,34 @@ if (D.page === 'admin') (function () {
           '<div class="adm-acts">' + b('rdismiss', x.id, '✅ Відхилити скаргу') + (x.ad && x.ad.status !== 'deleted' ? b('rdelad', x.id, '🗑 Видалити оголошення') : '') + (x.target ? b('rban', x.id, '⛔ Бан + видалити оголошення') : '') + '</div></div>';
       }).join('') : '<p class="sub">✨ Відкритих скарг немає.</p>';
     });
+    if (tab === 'wheel') api('/api/admin/wheel').then(function (r) {
+      if (!r || !r.ok) return denied();
+      var rows = Object.keys(r.prizes).map(function (k) {
+        return '<tr><td>' + esc(r.prizes[k]) + '</td><td><input type="number" step="0.1" min="0" max="100" data-ch="' + k + '" value="' + r.chances[k] + '" style="width:80px"></td><td class="sm">за замовч. ' + r.defaults[k] + '</td></tr>';
+      }).join('');
+      body.innerHTML =
+        '<div class="adm-card"><label class="tick"><input type="checkbox" id="wh-on"' + (r.on ? ' checked' : '') + '> 🎡 Колесо увімкнене</label>' +
+        '<p class="sm">Цього тижня: обертань ' + r.week.spins + ' · призів ' + r.week.prizes + ' · закріпів ' + r.week.pins + '</p></div>' +
+        '<div class="adm-card"><h4>Призи і вага (шанс)</h4><p class="sm">Premium показується на колесі, лише коли фонду вистачає. Реальні відсотки: ' + r.sectors.map(function (s) { return esc(r.prizes[s.key].split(' ')[0]) + ' ' + s.chance + '%'; }).join(' · ') + '</p>' +
+        '<table class="odds">' + rows + '</table><div class="adm-acts"><button class="btn" type="button" id="wh-save">Зберегти</button></div></div>' +
+        '<div class="adm-card"><h4>💎 Призовий фонд: ' + r.fund + ' ⭐</h4><div class="adm-acts"><input type="number" id="wh-delta" placeholder="+500 або -100" style="width:150px"><input type="text" id="wh-reason" placeholder="причина"><button class="ghost" type="button" id="wh-fund">Змінити фонд</button></div>' +
+        (r.fundLog.length ? r.fundLog.map(function (l) { return '<p class="sm">' + fmtTs(l.created_at) + ' · ' + (l.delta > 0 ? '+' : '') + l.delta + ' ⭐ · ' + esc(l.reason || '') + '</p>'; }).join('') : '') + '</div>' +
+        '<div class="adm-card"><h4>⏸ Платні призи на перевірці</h4>' + (r.pending.length ? r.pending.map(function (p) {
+          return '<p class="sm">№' + p.id + ' · ' + esc(p.prize) + ' · ' + who(p.user) + (p.note ? ' · ' + esc(p.note) : '') + '</p><div class="adm-acts">' + b('whgive', p.id, '🎁 Вручити', 'btn') + b('whdeny', p.id, '✖️ Відмовити') + '</div>';
+        }).join('') : '<p class="sm">Немає.</p>') + '</div>' +
+        '<div class="adm-card"><h4>📌 Закріп</h4>' + (r.pins.length ? r.pins.map(function (p) {
+          return '<p class="sm">' + (p.status === 'active' ? '📌 закріплено до ' + fmtTs(p.until) : '⏳ у черзі') + ' · ' + esc(p.ad || '') + ' · ' + who(p.user) + '</p><div class="adm-acts">' + b('whunpin', p.id, p.status === 'active' ? 'Відкріпити' : 'Прибрати з черги') + '</div>';
+        }).join('') : '<p class="sm">Немає.</p>') + '</div>' +
+        '<div class="adm-card"><h4>Останні виграші</h4>' + (r.winners.length ? r.winners.map(function (w) { return '<p class="sm">' + esc(w.name) + (w.city ? ', ' + esc(w.city) : '') + ' · ' + esc(w.label) + ' · ' + fmtTs(w.ts) + '</p>'; }).join('') : '<p class="sm">Поки немає.</p>') + '</div>';
+      $('wh-save').onclick = function () {
+        var ch = {}; [].forEach.call(document.querySelectorAll('[data-ch]'), function (i) { ch[i.getAttribute('data-ch')] = Number(i.value); });
+        api('/api/admin/wheel/config', { body: { on: $('wh-on').checked, chances: ch } }).then(function (x) { toast(x && x.ok ? x.msg : 'Помилка'); draw(); });
+      };
+      $('wh-on').onchange = function () { api('/api/admin/wheel/config', { body: { on: $('wh-on').checked } }).then(function (x) { toast($('wh-on').checked ? 'Колесо увімкнено' : 'Колесо вимкнено'); }); };
+      $('wh-fund').onclick = function () {
+        api('/api/admin/wheel/fund', { body: { delta: Number($('wh-delta').value), reason: $('wh-reason').value } }).then(function (x) { toast(x && x.ok ? x.msg : 'Вкажіть число'); draw(); });
+      };
+    });
     if (tab === 'suspects') api('/api/admin/suspects').then(function (r) {
       if (!r || !r.ok) return denied();
       var person = function (p) { return who(p) + (p.ads ? ' · активних оголошень: ' + p.ads : ''); };
@@ -640,6 +767,8 @@ if (D.page === 'admin') (function () {
     if ((act === 'ban' || act === 'rban' || act === 'spban') && !confirm('Заблокувати назавжди і видалити всі оголошення?')) return;
     if (act === 'spbanall' && !confirm('Заблокувати всі пов’язані акаунти назавжди і видалити їхні оголошення?')) return;
     if (act.indexOf('sp') === 0) url = '/api/admin/suspect/' + id + '/' + act.slice(2);
+    else if (act === 'whgive' || act === 'whdeny') url = '/api/admin/wheel/spin/' + id + '/' + act.slice(2);
+    else if (act === 'whunpin') url = '/api/admin/wheel/pin/' + id + '/unpin';
     else if (act.charAt(0) === 'r' && act !== 'reject') url = '/api/admin/report/' + id + '/' + act.slice(1);
     else url = '/api/admin/ad/' + id + '/' + act;
     if (act === 'reject') { var sel = document.querySelector('[data-reason="' + id + '"]'); payload.reason = sel ? sel.value : 'rules'; }

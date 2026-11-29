@@ -36,7 +36,16 @@ export async function levelOf(env, uid) {
   const n = await refCount(env, uid, 'limits');
   let lv = LEVELS[0];
   for (const l of LEVELS) if (n >= l.need) lv = l;
-  return { star: false, priority: false, bump: false, ...lv, n, perDay: Math.min(MAX_PER_DAY, 1 + n) };
+  const out = { star: false, priority: false, bump: false, ...lv, n, perDay: Math.min(MAX_PER_DAY, 1 + n) };
+  // Wheel prizes: "+3 оголошення на день" for 7 days and "⭐ зірка" for 30 days.
+  try {
+    const { results } = await env.DB.prepare(
+      "SELECT kind FROM wheel_coupons WHERE user_id = ? AND status = 'active' AND until > ? AND kind IN ('plus3','star')"
+    ).bind(uid, now()).all();
+    if (results.some((r) => r.kind === 'plus3')) { out.perDay += 3; out.wheelPlus = true; }
+    if (results.some((r) => r.kind === 'star')) { out.star = true; out.wheelStar = true; }
+  } catch (e) { /* table not created yet */ }
+  return out;
 }
 
 // ───────────────────────────── owner settings (⚙️ Налаштування) ─────────────────────────────
@@ -49,6 +58,7 @@ export const CFG_DEFAULTS = {
   welcome_on: '1',       // привітання нових учасників
   weekly_post_on: '1',   // недільний пост у групу
   captcha_on: '1',       // заявки в групу з капчею
+  wheel_on: '1',         // 🎡 колесо фортуни
   donate_enabled: '1',   // донати (з'являються лише після 5 000 підписників каналу)
 };
 
@@ -135,6 +145,14 @@ export async function ensureSchema(env) {
        related TEXT, status TEXT NOT NULL DEFAULT 'open', hits INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, updated_at INTEGER)`,
     `CREATE INDEX IF NOT EXISTS idx_suspects_user ON suspects(user_id, kind)`,
     `CREATE TABLE IF NOT EXISTS report_strikes (user_id INTEGER NOT NULL, created_at INTEGER NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS wheel_spins (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, week INTEGER NOT NULL, slot INTEGER NOT NULL,
+       sector TEXT, prize TEXT NOT NULL, roll REAL, chance REAL, status TEXT NOT NULL DEFAULT 'done', note TEXT, created_at INTEGER NOT NULL,
+       UNIQUE(user_id, week, slot))`,
+    `CREATE TABLE IF NOT EXISTS wheel_coupons (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, spin_id INTEGER,
+       status TEXT NOT NULL, ad_id INTEGER, created_at INTEGER NOT NULL, expires_at INTEGER, starts_at INTEGER, until INTEGER, used_at INTEGER)`,
+    `CREATE INDEX IF NOT EXISTS idx_wheel_coupons_user ON wheel_coupons(user_id, status)`,
+    `CREATE TABLE IF NOT EXISTS wheel_fund_log (id INTEGER PRIMARY KEY AUTOINCREMENT, delta INTEGER NOT NULL, reason TEXT, created_at INTEGER NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS wheel_wait (user_id INTEGER PRIMARY KEY, created_at INTEGER NOT NULL, notified INTEGER NOT NULL DEFAULT 0)`,
     `CREATE TABLE IF NOT EXISTS site_hits (k TEXT PRIMARY KEY, day INTEGER NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS login_ips (ip TEXT NOT NULL, user_id INTEGER NOT NULL, day INTEGER NOT NULL, PRIMARY KEY (ip, user_id, day))`,
     `CREATE INDEX IF NOT EXISTS idx_group_recent ON group_recent(ts)`,
@@ -516,6 +534,23 @@ export async function checkChannelAds(env, limit = 10) {
     }
   }
   return gone;
+}
+
+// Re-renders the channel post in place (after the star changes).
+export async function refreshChannelPost(env, ad) {
+  const ids = JSON.parse(ad.channel_msg_ids || '[]');
+  if (!ids.length) return;
+  const html = buildPost(ad, env);
+  if (ad.channel_kind === 'preview') {
+    await tg(env, 'editMessageText', { chat_id: env.CHANNEL_ID, message_id: ids[0], text: html, parse_mode: 'HTML',
+      reply_markup: channelKeyboard(env, ad.id), ...previewOpts(env, JSON.parse(ad.photos || '[]')[0]) });
+  } else if (ad.channel_kind === 'text' || ad.channel_kind === 'mixed') {
+    await tg(env, 'editMessageText', { chat_id: env.CHANNEL_ID, message_id: ids[ids.length - 1], text: html, parse_mode: 'HTML',
+      disable_web_page_preview: true, reply_markup: channelKeyboard(env, ad.id) });
+  } else {
+    await tg(env, 'editMessageCaption', { chat_id: env.CHANNEL_ID, message_id: ids[0], caption: html, parse_mode: 'HTML',
+      ...(ad.channel_kind === 'photo' ? { reply_markup: channelKeyboard(env, ad.id) } : {}) });
+  }
 }
 
 export function explainError(e) {

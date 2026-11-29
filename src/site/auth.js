@@ -23,6 +23,27 @@ export async function verifyTelegramLogin(env, data) {
   return { id: Number(data.id), first_name: data.first_name || '', username: data.username || null, photo_url: data.photo_url || null };
 }
 
+// Telegram Mini App: the page opened inside Telegram gets signed "initData" (no login button needed).
+// https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
+export async function verifyWebAppData(env, initData) {
+  if (!initData || typeof initData !== 'string') return null;
+  const params = new URLSearchParams(initData);
+  const hash = params.get('hash');
+  if (!hash) return null;
+  const pairs = [];
+  for (const [k, v] of params) if (k !== 'hash') pairs.push(`${k}=${v}`);
+  pairs.sort();
+  const secret = await crypto.subtle.sign('HMAC',
+    await crypto.subtle.importKey('raw', enc.encode('WebAppData'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), enc.encode(env.BOT_TOKEN));
+  const calc = await hmacHex(secret, pairs.join('\n'));
+  if (calc !== hash) return null;
+  if (now() - Number(params.get('auth_date') || 0) > DAY) return null;
+  let user;
+  try { user = JSON.parse(params.get('user') || 'null'); } catch (e) { return null; }
+  if (!user || !user.id) return null;
+  return { id: Number(user.id), first_name: user.first_name || '', username: user.username || null, photo_url: user.photo_url || null };
+}
+
 const sessionKey = (env) => enc.encode('vus-site-session:' + env.BOT_TOKEN);
 
 // uid.ver.exp.sig — "ver" changes on "log out everywhere", which invalidates every old cookie at once.

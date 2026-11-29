@@ -6,7 +6,7 @@ import { tt } from './i18n.js';
 import { DOCS } from './docs.js';
 import { CURRENCY, cityLatin, slug } from './data.js';
 
-export const ASSET_VERSION = '7';
+export const ASSET_VERSION = '9';
 
 const catName = (lang, key) => { const c = categoryByKey(key); return c ? (c[lang] || c.ua).replace(/^\S+\s/, '') : key; };
 const subName = (lang, cat, sub) => { const s = subcatByKey(cat, sub); return s ? (s[lang] || s.ua) : ''; };
@@ -83,7 +83,7 @@ function footer(lang, env) {
 <dialog id="dlg-catalog" class="catalog"><div class="sheet" id="catalog-sheet"></div></dialog>`;
 }
 
-export function layout(env, { lang, title, desc, path, ogImage, body, data, noindex = false, jsonld = null }) {
+export function layout(env, { lang, title, desc, path, ogImage, body, data, noindex = false, jsonld = null, head = '' }) {
   const site = env.SITE_URL || '';
   return `<!doctype html>
 <html lang="${lang === 'ua' ? 'uk' : lang}">
@@ -114,7 +114,7 @@ ${header(lang)}
 ${body}
 ${footer(lang, env)}
 <script id="vus-data" type="application/json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>
-<script src="/assets/app.js?v=${ASSET_VERSION}" defer></script>
+${head}<script src="/assets/app.js?v=${ASSET_VERSION}" defer></script>
 </body>
 </html>`;
 }
@@ -304,6 +304,7 @@ export function adminPage(env, { lang, adId = null, tab = null }) {
       <button type="button" data-admtab="queue" aria-pressed="true">Модерація <em id="adm-n-queue"></em></button>
       <button type="button" data-admtab="reports" aria-pressed="false">Скарги <em id="adm-n-reports"></em></button>
       <button type="button" data-admtab="suspects" aria-pressed="false">Підозрілі <em id="adm-n-suspects"></em></button>
+      <button type="button" data-admtab="wheel" aria-pressed="false">🎡 Колесо</button>
       <button type="button" data-admtab="find" aria-pressed="false">Пошук за номером</button>
       <button type="button" data-admtab="stats" aria-pressed="false">Статистика</button>
     </div>
@@ -311,4 +312,40 @@ export function adminPage(env, { lang, adId = null, tab = null }) {
   </div>
 </main>`;
   return layout(env, { lang, title: 'Адмін-панель | ВУС', desc: 'ВУС', path: '/admin', body, data: baseData(env, lang, { page: 'admin', adId, tab }), noindex: true });
+}
+
+// 🎡 Wheel of fortune page (also opened as a Telegram Mini App from the bot).
+export function wheelPage(env, { lang, donate }) {
+  const body = `<main class="wrap detail wheel-wrap">
+  <p class="crumbs"><a href="/">← ВУС</a></p>
+  <div class="sheet wheel-sheet">
+    <h1 class="landing-h1">🎡 Колесо фортуни</h1>
+    <p class="wheel-intro">Безкоштовно для учасників спільноти: одне обертання щотижня і бонусні за кожного запрошеного друга (до 3 на тиждень). Призи працюють для ваших оголошень.</p>
+    <div class="wheel-box">
+      <div class="wheel-pointer" aria-hidden="true">▼</div>
+      <svg id="wheel" viewBox="-110 -110 220 220" role="img" aria-label="Колесо фортуни"></svg>
+    </div>
+    <div class="wheel-status" id="wheel-status" aria-live="polite">Завантаження…</div>
+    <div class="wheel-actions" id="wheel-actions"></div>
+    <div id="wheel-result" class="wheel-result" hidden></div>
+    <div id="wheel-coupons"></div>
+    <div class="wheel-cols">
+      <section><h3>Шанси</h3><table class="odds" id="wheel-odds"></table><p class="sm" id="wheel-fund"></p></section>
+      <section><h3>Останні виграші</h3><ul class="winners" id="wheel-winners"></ul></section>
+    </div>
+    <details class="wheel-rules"><summary>Правила</summary>
+      <ul>
+        <li>Крутити можуть учасники, які 7 днів і більше підписані на канал і перебувають у групі.</li>
+        <li>Одне обертання щотижня (тиждень починається в понеділок) і +1 за кожного друга, якого зараховано цього тижня, але не більше 3.</li>
+        <li>Результат визначає сервер ще до анімації. Шанси для всіх однакові й показані вище.</li>
+        <li>Призи застосовуються лише до ваших власних оголошень і не передаються іншим.</li>
+        <li>Невикористані купони діють 60 днів, одночасно не більше 5.</li>
+        <li>Telegram Premium з’являється на колесі, коли в призовому фонді достатньо зірок. У фонд іде 50% донатів зірками. Виграти Premium можна не частіше ніж раз на 6 місяців.</li>
+        <li>Участь безкоштовна, донати не дають додаткових шансів.</li>
+      </ul>
+    </details>
+  </div>
+</main>`;
+  return layout(env, { lang, title: 'Колесо фортуни | ВУС', desc: 'Безкоштовне колесо фортуни для учасників спільноти ВУС', path: '/koleso', body,
+    data: baseData(env, lang, { page: 'wheel', donate }), head: '<script src="https://telegram.org/js/telegram-web-app.js?57"></script>' });
 }
