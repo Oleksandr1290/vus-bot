@@ -5,7 +5,7 @@ import {
   removeFromChannel, send, isOwner, normTags,
 } from '../common.js';
 import { handleAdmin } from './admin.js';
-import { parsePrice, categoryByKey, COUNTRIES } from '../data.js';
+import { parsePrice, categoryByKey, subcatByKey, COUNTRIES } from '../data.js';
 import { membership, notifyAlerts, createIdea, donationsOn } from '../community.js';
 import { createReport } from '../staff.js';
 import { verifyTelegramLogin, makeSessionCookie, clearSessionCookie, sessionUserId, visitorHash } from './auth.js';
@@ -82,6 +82,8 @@ async function submitFromSite(env, request, u) {
   const cat = categoryByKey(f('cat'));
   const city = f('city').slice(0, 60);
   if (!country || !cat || !city) return fail('fields');
+  const sub = subcatByKey(cat.key, f('subcat'));
+  if (!sub) return fail('subcat');
 
   const replaceId = Number(f('replace')) || null;
   const old = replaceId ? await getAd(env, replaceId) : null;
@@ -135,9 +137,9 @@ async function submitFromSite(env, request, u) {
   if (old && !photos.length) photos.push(...JSON.parse(old.photos || '[]'));
 
   const res = await env.DB.prepare(
-    `INSERT INTO ads (user_id, kind, country, city, category, title, body, price, photos, contact, on_site, tags, status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
-  ).bind(u.id, mode, country.ua, city, cat.key, title, body, price, JSON.stringify(photos), contact, f('site') === '0' ? 0 : 1,
+    `INSERT INTO ads (user_id, kind, country, city, category, subcat, title, body, price, photos, contact, on_site, tags, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
+  ).bind(u.id, mode, country.ua, city, cat.key, sub.key, title, body, price, JSON.stringify(photos), contact, f('site') === '0' ? 0 : 1,
     normTags(f('tags')).join(',') || null, now()).run();
   const id = res.meta.last_row_id;
   await logEvent(env, 'site_ad', u.id, id);
@@ -173,7 +175,7 @@ async function myData(env, u) {
     ads: results.map((a) => ({
       ...publicAd({ ...a, published_at: a.published_at || a.created_at }), status: a.status, reason: a.reject_reason || null,
       clicks: a.contact_clicks || 0, contact: a.contact, daysLeft: a.expires_at ? Math.max(0, Math.ceil((a.expires_at - now()) / DAY)) : null,
-      raw: { title: a.title, body: a.body, price: a.price, kind: a.kind, tags: a.tags || '' },
+      raw: { title: a.title, body: a.body, price: a.price, kind: a.kind, tags: a.tags || '', subcat: a.subcat || 'other' },
     })),
     level: { n: lim.lv.n, perDay: lim.perDay, active: lim.active, days: lim.lv.days, star: lim.lv.star, priority: lim.lv.priority, bump: lim.lv.bump,
       next: next ? { need: next.need, level: next.level } : null },

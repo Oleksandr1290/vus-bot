@@ -1,14 +1,17 @@
 // Server-rendered HTML of the website (content is in the page for search engines; the client script adds interactivity).
 
 import { esc } from '../common.js';
-import { COUNTRIES, CATEGORIES, categoryByKey } from '../data.js';
+import { COUNTRIES, CATEGORIES, categoryByKey, subcatsOf, subcatByKey } from '../data.js';
 import { tt } from './i18n.js';
 import { DOCS } from './docs.js';
 import { CURRENCY, cityLatin, slug } from './data.js';
 
-export const ASSET_VERSION = '5';
+export const ASSET_VERSION = '6';
 
 const catName = (lang, key) => { const c = categoryByKey(key); return c ? (c[lang] || c.ua).replace(/^\S+\s/, '') : key; };
+const subName = (lang, cat, sub) => { const s = subcatByKey(cat, sub); return s ? (s[lang] || s.ua) : ''; };
+// Card label: the subcategory when it is specific, otherwise the category.
+const kindName = (lang, ad) => (ad.sub && ad.sub !== 'other' ? subName(lang, ad.cat, ad.sub) : catName(lang, ad.cat));
 const countryName = (lang, ua) => { const c = COUNTRIES.find((x) => x.ua === ua); return c ? (c[lang] || c.ua) : ua; };
 const plural = (n, forms) => { const f = forms.split('|'); const a = n % 100, b = a % 10; return (a > 10 && a < 20 ? f[2] : b === 1 ? f[0] : b >= 2 && b <= 4 ? f[1] : f[2]).replace('{n}', n); };
 
@@ -34,7 +37,7 @@ export function cardHtml(lang, ad, fx) {
   const thumb = ad.photos.length ? `<div class="thumb"><img class="bg" src="${ad.photos[0]}" alt="" aria-hidden="true" loading="lazy"><img class="fg" src="${ad.photos[0]}" alt="" loading="lazy"><small>📷 ${ad.photos.length}</small></div>` : '';
   const tagLinks = ad.tags && ad.tags.length ? `<p class="tags">${ad.tags.map((x) => `<a href="/?tag=${encodeURIComponent(x)}" data-tag="${esc(x)}">#${esc(x)}</a>`).join('')}</p>` : '';
   return `<article class="ad${ad.star ? ' star' : ''}" data-id="${ad.id}"><span class="no" title="${ad.no}">${ad.no}</span>${thumb}
-    <p class="where"><b>${esc(ad.city)}</b>, ${esc(countryName(lang, ad.country))} · ${esc(catName(lang, ad.cat))}</p>
+    <p class="where"><b>${esc(ad.city)}</b>, ${esc(countryName(lang, ad.country))} · ${esc(kindName(lang, ad))}</p>
     <h4>${ad.h < 24 ? `<span class="new">${tt(lang, 'newb')}</span>` : ''}<a href="/ad/${ad.id}">${esc(ad.title)}</a></h4>
     ${ad.price ? `<p class="price">${esc(ad.price)}${approxHtml(ad, fx)}</p>` : ''}
     <p class="text">${esc((ad.text.split('\n').find((x) => x.trim()) || '').slice(0, 220))}</p>${tagLinks}
@@ -76,7 +79,8 @@ function footer(lang, env) {
 <dialog id="dlg-idea"><div class="sheet" id="idea-sheet"></div></dialog>
 <dialog id="dlg-notify"><div class="sheet" id="notify-sheet"></div></dialog>
 <dialog id="dlg-report"><div class="sheet" id="report-sheet"></div></dialog>
-<dialog id="dlg-thanks"><div class="sheet" id="thanks-sheet"></div></dialog>`;
+<dialog id="dlg-thanks"><div class="sheet" id="thanks-sheet"></div></dialog>
+<dialog id="dlg-catalog" class="catalog"><div class="sheet" id="catalog-sheet"></div></dialog>`;
 }
 
 export function layout(env, { lang, title, desc, path, ogImage, body, data, noindex = false, jsonld = null }) {
@@ -119,18 +123,18 @@ function baseData(env, lang, extra) {
   return {
     lang, bot: env.BOT_USERNAME || 'vus_ua_bot', channel: env.CHANNEL_USERNAME || 'vus_ogoloshennya_ua', group: env.GROUP_USERNAME || 'vus_chat',
     countries: COUNTRIES.map((c) => ({ code: c.code, ua: c.ua, ru: c.ru, en: c.en, cities: c.cities.map((x) => x[0]) })),
-    cats: CATEGORIES.map((c) => ({ key: c.key, ua: c.ua, ru: c.ru, en: c.en, price: c.price })),
+    cats: CATEGORIES.map((c) => ({ key: c.key, ua: c.ua, ru: c.ru, en: c.en, price: c.price, subs: subcatsOf(c.key).map((s) => ({ key: s.key, ua: s.ua, en: s.en })) })),
     currency: CURRENCY, ...extra,
   };
 }
 
 export function homePage(env, { lang, ads, fx, counts, week, popular, preset = null, donate }) {
-  const filtered = ads.filter((a) => (!preset || ((preset.cat === 'all' || a.cat === preset.cat) && (!preset.country || a.country === preset.country) && (!preset.city || a.city === preset.city))));
+  const filtered = ads.filter((a) => (!preset || ((preset.cat === 'all' || a.cat === preset.cat) && (!preset.sub || a.sub === preset.sub) && (!preset.country || a.country === preset.country) && (!preset.city || a.city === preset.city))));
   let h1 = tt(lang, 'h1');
   let title = tt(lang, 'title_home');
   let path = '/';
   if (preset) {
-    const what = preset.cat === 'all' ? tt(lang, 'all') : catName(lang, preset.cat);
+    const what = preset.cat === 'all' ? tt(lang, 'all') : preset.sub ? subName(lang, preset.cat, preset.sub) : catName(lang, preset.cat);
     const where = preset.city || countryName(lang, preset.country || '');
     h1 = where ? tt(lang, 'land_in', { a: what, b: where }) : what;
     title = tt(lang, 'title_land', { x: h1 });
@@ -165,7 +169,7 @@ export function homePage(env, { lang, ads, fx, counts, week, popular, preset = n
     </div>
     <div class="letter"><p data-t="letter1">${tt(lang, 'letter1')}</p><p data-t="letter2">${tt(lang, 'letter2')}</p><p class="sign">— Команда ВУС</p></div>
   </section>`}
-  <section class="wrap" aria-label="Рубрики"><div class="cats" id="cats"></div></section>
+  <section class="wrap" aria-label="Рубрики"><div class="cats" id="cats"></div><div class="subs" id="subs" hidden></div></section>
   <section class="wrap main">
     <aside class="side">
       <h2 data-t="countries">${tt(lang, 'countries')}</h2>
@@ -251,10 +255,10 @@ export function adPage(env, { lang, ad, raw, fx, similar, donate }) {
   const c = COUNTRIES.find((x) => x.ua === ad.country);
   const landing = c ? `/c/${ad.cat}/${c.code.toLowerCase()}/${slug(cityLatin(ad.country, ad.city))}` : '/';
   const body = `<main class="wrap detail">
-  <p class="crumbs"><a href="/" data-t="back_home">${tt(lang, 'back_home')}</a> · <a href="${landing}">${esc(tt(lang, 'land_in', { a: catName(lang, ad.cat), b: ad.city }))}</a></p>
+  <p class="crumbs"><a href="/" data-t="back_home">${tt(lang, 'back_home')}</a> · <a href="${landing}">${esc(tt(lang, 'land_in', { a: catName(lang, ad.cat), b: ad.city }))}</a>${ad.sub && ad.sub !== 'other' ? ` · <a href="/c/${ad.cat}/${ad.sub}">${esc(subName(lang, ad.cat, ad.sub))}</a>` : ''}</p>
   <article class="sheet" data-id="${ad.id}">
     <button type="button" class="no no-copy" id="copy-no" title="${ad.no}">${ad.no}</button>
-    <p class="where" style="margin:0 0 8px;color:var(--graphite);font-size:14px"><b style="color:var(--ink)">${esc(ad.city)}</b>, ${esc(countryName(lang, ad.country))} · ${esc(catName(lang, ad.cat))}</p>
+    <p class="where" style="margin:0 0 8px;color:var(--graphite);font-size:14px"><b style="color:var(--ink)">${esc(ad.city)}</b>, ${esc(countryName(lang, ad.country))} · ${esc(catName(lang, ad.cat))}${ad.sub && ad.sub !== 'other' ? ' → ' + esc(subName(lang, ad.cat, ad.sub)) : ''}</p>
     <h1 class="landing-h1">${ad.h < 24 ? `<span class="new">${tt(lang, 'newb')}</span>` : ''}${esc(ad.title)}</h1>
     ${gallery}
     ${ad.price ? `<p class="detail-price">${esc(ad.price)}${approxHtml(ad, fx)}</p>` : ''}

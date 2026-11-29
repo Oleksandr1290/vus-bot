@@ -4,10 +4,10 @@
 var D = JSON.parse(document.getElementById('vus-data').textContent);
 var T = window.VUS_T;
 var $ = function (id) { return document.getElementById(id); };
-var state = { lang: D.lang, cat: 'all', country: 'all', city: null, q: '', tag: null, sort: 'new', me: null, member: null, limits: null, step: 0,
+var state = { lang: D.lang, cat: 'all', sub: null, psub: null, catPanel: null, country: 'all', city: null, q: '', tag: null, sort: 'new', me: null, member: null, limits: null, step: 0,
   mode: 'form', contacts: { tg: true, ph: false }, pcat: 'sell', pcc: 'RO', edit: null, cabTab: 'ads', my: null, ideaKind: 0 };
 try { var tp = new URLSearchParams(location.search).get('tag'); if (tp) state.tag = tp; } catch (e) {}
-if (D.preset) { state.cat = D.preset.cat || 'all'; state.country = D.preset.country || 'all'; state.city = D.preset.city || null; }
+if (D.preset) { state.sub = D.preset.sub || null; state.cat = D.preset.cat || 'all'; state.country = D.preset.country || 'all'; state.city = D.preset.city || null; }
 var mycity = null;
 try { mycity = localStorage.getItem('vus_city'); } catch (e) {}
 
@@ -24,6 +24,10 @@ function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function 
 function li() { return state.lang; }
 function catObj(k) { for (var i = 0; i < D.cats.length; i++) if (D.cats[i].key === k) return D.cats[i]; return null; }
 function catName(k) { var c = catObj(k); return c ? (c[li()] || c.ua).replace(/^\S+\s/, '') : k; }
+function subObj(c, k) { var o = catObj(c); if (!o || !o.subs) return null; for (var i = 0; i < o.subs.length; i++) if (o.subs[i].key === k) return o.subs[i]; return null; }
+function subName(c, k) { var s = subObj(c, k); return s ? (s[li()] || s.ua) : ''; }
+function kindName(ad) { return ad.sub && ad.sub !== 'other' ? subName(ad.cat, ad.sub) : catName(ad.cat); }
+function catSub(c, k) { return catName(c) + (k && k !== 'other' ? ' → ' + subName(c, k) : ''); }
 function catFull(k) { var c = catObj(k); return c ? (c[li()] || c.ua) : k; }
 function countryObjByUa(ua) { for (var i = 0; i < D.countries.length; i++) if (D.countries[i].ua === ua) return D.countries[i]; return null; }
 function countryObj(code) { for (var i = 0; i < D.countries.length; i++) if (D.countries[i].code === code) return D.countries[i]; return null; }
@@ -57,7 +61,7 @@ function card(ad) {
   var tags = ad.tags && ad.tags.length ? '<p class="tags">' + ad.tags.map(function (x) { return '<a href="/?tag=' + encodeURIComponent(x) + '" data-tag="' + esc(x) + '">#' + esc(x) + '</a>'; }).join('') + '</p>' : '';
   var del = state.me && state.me.owner ? '<button type="button" class="own-del" data-owndel="' + ad.id + '" title="' + tr('del_q_owner') + '">🗑</button>' : '';
   return '<article class="ad' + (ad.star ? ' star' : '') + '" data-id="' + ad.id + '"><span class="no">' + ad.no + '</span>' + del + thumb +
-    '<p class="where"><b>' + esc(ad.city) + '</b>' + (mycity === ad.city ? ' · ' + tr('near') : '') + ', ' + esc(countryName(ad.country)) + ' · ' + esc(catName(ad.cat)) + '</p>' +
+    '<p class="where"><b>' + esc(ad.city) + '</b>' + (mycity === ad.city ? ' · ' + tr('near') : '') + ', ' + esc(countryName(ad.country)) + ' · ' + esc(kindName(ad)) + '</p>' +
     '<h4>' + (ad.h < 24 ? '<span class="new">' + tr('newb') + '</span>' : '') + '<a href="/ad/' + ad.id + '">' + esc(ad.title) + '</a></h4>' +
     (ad.price ? '<p class="price">' + esc(ad.price) + approx(ad) + '</p>' : '') +
     '<p class="text">' + esc(line) + '</p>' + tags +
@@ -68,9 +72,9 @@ function card(ad) {
 function filtered() {
   var q = state.q.trim().toLowerCase();
   var list = (D.ads || []).filter(function (a) {
-    return (state.cat === 'all' || a.cat === state.cat) && (state.country === 'all' || a.country === state.country) &&
+    return (state.cat === 'all' || a.cat === state.cat) && (!state.sub || a.sub === state.sub) && (state.country === 'all' || a.country === state.country) &&
       (!state.city || a.city === state.city) && (!state.tag || (a.tags || []).some(function (x) { return x.toLowerCase() === state.tag.toLowerCase(); })) &&
-      (!q || (a.title + ' ' + a.text + ' ' + a.city + ' ' + (a.tags || []).join(' ').replace(/_/g, ' ')).toLowerCase().indexOf(q) >= 0);
+      (!q || (a.title + ' ' + a.text + ' ' + a.city + ' ' + subName(a.cat, a.sub) + ' ' + (a.tags || []).join(' ').replace(/_/g, ' ')).toLowerCase().indexOf(q) >= 0);
   });
   if (q) list.forEach(function (a) { a._tagHit = (a.tags || []).some(function (x) { return x.replace(/_/g, ' ').toLowerCase().indexOf(q) >= 0; }) ? 1 : 0; });
   if (state.sort === 'cheap') list.sort(function (a, b) { return (a.p || 1e12) - (b.p || 1e12); });
@@ -99,12 +103,23 @@ function renderAuth() {
 function renderHome() {
   if (D.page !== 'home') return;
   var ads = D.ads || [];
-  var cats = '<button type="button" class="cat" data-cat="all" aria-pressed="' + (state.cat === 'all') + '">' + tr('all') + '<em>' + ads.length + '</em></button>';
+  var cats = '<button type="button" class="cat cat-all" data-catalog>☰ ' + tr('catalog') + '</button>' +
+    '<button type="button" class="cat" data-cat="all" aria-pressed="' + (state.cat === 'all') + '">' + tr('all') + '<em>' + ads.length + '</em></button>';
   D.cats.forEach(function (c) {
     var n = ads.filter(function (a) { return a.cat === c.key; }).length;
-    if (n || state.cat === c.key) cats += '<button type="button" class="cat" data-cat="' + c.key + '" aria-pressed="' + (state.cat === c.key) + '">' + esc(catName(c.key)) + '<em>' + n + '</em></button>';
+    cats += '<button type="button" class="cat' + (n ? '' : ' is-empty') + '" data-cat="' + c.key + '" aria-pressed="' + (state.cat === c.key) + '">' + esc(catName(c.key)) + '<em>' + n + '</em></button>';
   });
   $('cats').innerHTML = cats;
+  var co = catObj(state.cat);
+  $('subs').hidden = !co;
+  if (co) {
+    var inCat = ads.filter(function (a) { return a.cat === co.key; });
+    $('subs').innerHTML = '<button type="button" class="sub" data-sub="" aria-pressed="' + !state.sub + '">' + tr('sub_all') + '<em>' + inCat.length + '</em></button>' +
+      co.subs.map(function (sb) {
+        var n = inCat.filter(function (a) { return a.sub === sb.key; }).length;
+        return '<button type="button" class="sub' + (n ? '' : ' is-empty') + '" data-sub="' + sb.key + '" aria-pressed="' + (state.sub === sb.key) + '">' + esc(sb[li()] || sb.ua) + '<em>' + n + '</em></button>';
+      }).join('');
+  }
   var counts = {};
   ads.forEach(function (a) { counts[a.country] = (counts[a.country] || 0) + 1; });
   var list = [['all', ads.length]].concat(Object.keys(counts).map(function (k) { return [k, counts[k]]; }).sort(function (a, b) { return b[1] - a[1]; }));
@@ -178,7 +193,7 @@ function openPost(edit) {
   if (!state.me) state.step = 0;
   else if (state.member && state.member.ch && state.member.gr) state.step = 2;
   else state.step = 1;
-  if (edit) { state.mode = edit.raw.kind === 'free' ? 'free' : 'form'; state.pcat = edit.cat; state.pcc = edit.cc || state.pcc; }
+  if (edit) { state.mode = edit.raw.kind === 'free' ? 'free' : 'form'; state.pcat = edit.cat; state.psub = edit.raw.subcat || edit.sub || null; state.pcc = edit.cc || state.pcc; }
   drawPost();
   openDlg('dlg-post');
 }
@@ -237,7 +252,9 @@ function drawPost() {
       '<form id="post-form" class="f">' +
       '<label>' + tr('f_country') + '<select name="cc" id="f-cc">' + ctry + '</select></label>' +
       '<label>' + tr('f_city') + '<select id="f-city">' + cities + '</select><input type="text" id="f-city-other" placeholder="' + tr('f_city_ph') + '" value="' + esc(!known ? cityVal : '') + '"' + (known ? ' hidden' : '') + '></label>' +
-      '<label class="full">' + tr('f_cat') + '<select name="cat" id="f-cat">' + cats + '</select></label>' + fields +
+      '<label class="full">' + tr('f_cat') + '<select name="cat" id="f-cat">' + cats + '</select></label>' +
+      '<label class="full">' + tr('f_sub') + ' *<select id="f-sub" required><option value="">' + tr('f_sub_ph') + '</option>' +
+        (cat.subs || []).map(function (sb) { return '<option value="' + sb.key + '"' + (state.psub === sb.key ? ' selected' : '') + '>' + esc(sb[li()] || sb.ua) + '</option>'; }).join('') + '</select></label>' + fields +
       '<label class="full">' + tr('f_tags') + '<input type="text" name="tags" maxlength="300" placeholder="' + tr('f_tags_ph') + '" value="' + esc(e && e.raw.tags ? e.raw.tags.split(',').map(function (x) { return x.replace(/_/g, ' '); }).join(', ') : '') + '"></label>' +
       '<label class="full">' + tr('f_photos') + '<input type="file" name="photos" id="f-photos" accept="image/*" multiple style="display:none"><span class="drop" id="f-drop">📷 ' + tr('f_drop') + '</span><span class="hint">' + tr('f_photos_hint') + '</span><span class="previews" id="f-prev"></span></label>' +
       '<label class="full tick"><input type="checkbox" name="site" value="1" checked> ' + tr('f_site') + '</label>' +
@@ -253,7 +270,8 @@ function drawPost() {
   if ($('recheck')) $('recheck').onclick = function () {
     api('/api/membership').then(function (r) { if (r && r.ok) { state.member = r.member; if (r.member.ch && r.member.gr) state.step = 2; drawPost(); } });
   };
-  if ($('f-cat')) $('f-cat').onchange = function (ev) { state.pcat = ev.target.value; drawPost(); };
+  if ($('f-cat')) $('f-cat').onchange = function (ev) { state.pcat = ev.target.value; state.psub = null; drawPost(); };
+  if ($('f-sub')) $('f-sub').onchange = function (ev) { state.psub = ev.target.value || null; ev.target.classList.remove('bad'); };
   if ($('f-cc')) $('f-cc').onchange = function (ev) { state.pcc = ev.target.value; drawPost(); };
   if ($('f-city')) $('f-city').onchange = function (ev) { $('f-city-other').hidden = ev.target.value !== '__other'; };
   if ($('f-drop')) $('f-drop').onclick = function () { $('f-photos').click(); };
@@ -272,6 +290,8 @@ function submitPost() {
   fd.set('tg', state.contacts.tg ? '1' : '0');
   fd.set('site', form.querySelector('[name=site]').checked ? '1' : '0');
   if (state.edit) fd.set('replace', state.edit.id);
+  if (!state.psub) { err.textContent = tr('f_sub_need'); err.hidden = false; $('f-sub').classList.add('bad'); $('f-sub').focus(); return; }
+  fd.set('subcat', state.psub);
   var text = (fd.get('text') || '').trim();
   if (state.mode === 'form') {
     if (!(fd.get('title') || '').trim() || !text || !(state.contacts.tg || state.contacts.ph) || !fd.get('city')) { err.textContent = tr('f_need'); err.hidden = false; return; }
@@ -284,6 +304,7 @@ function submitPost() {
     var e = r && r.error;
     if (e === 'membership') { state.member = r.member; state.step = 1; drawPost(); return; }
     if (e === 'auth') { state.me = null; state.step = 0; renderAuth(); drawPost(); return; }
+    if (e === 'subcat') { err.textContent = tr('f_sub_need'); err.hidden = false; return; }
     err.textContent = e === 'phone' ? tr('err_phone') : e === 'photo_big' ? tr('err_big') : e === 'limit_day' ? tr('limit_none', { n: Math.max(1, Math.ceil(((r.nextAt || 0) * 1000 - Date.now()) / 3600000)) })
       : e === 'limit_active' ? tr('limit_active', { n: r.active }) : e === 'text' || e === 'contact' || e === 'fields' ? tr('f_need') : tr('err');
     err.hidden = false;
@@ -314,7 +335,7 @@ function openCab() {
     if (!my) body = '<p class="sub">…</p>';
     else if (state.cabTab === 'ads') {
       body = my.ads.length ? my.ads.map(function (a) {
-        return '<div class="my"><div class="my-top"><div><h4>' + esc(a.title) + '</h4><p class="sm">#' + String(a.id).padStart(8, '0') + ' · ' + esc(catName(a.cat)) + (a.price ? ' · ' + esc(a.price) : '') + ' · ' + tr('views_clicks', { a: a.views, b: a.clicks }) + '</p></div>' + statusBadge(a) + '</div>' +
+        return '<div class="my"><div class="my-top"><div><h4>' + esc(a.title) + '</h4><p class="sm">#' + String(a.id).padStart(8, '0') + ' · ' + esc(catSub(a.cat, a.sub)) + (a.price ? ' · ' + esc(a.price) : '') + ' · ' + tr('views_clicks', { a: a.views, b: a.clicks }) + '</p></div>' + statusBadge(a) + '</div>' +
           (a.status === 'rejected' && a.reason ? '<p class="sm" style="margin-top:8px"><b>' + tr('rej_why') + '</b> ' + esc(tr('rj_' + a.reason)) + '</p>' : '') +
           '<div class="my-actions">' + myActions(a) + '</div></div>';
       }).join('') : '<p class="sub">—</p>';
@@ -381,6 +402,25 @@ function openThanks() {
   openDlg('dlg-thanks');
 }
 
+// ── catalog (all categories with subcategories) ──
+function openCatalog() {
+  var ads = D.ads || [];
+  var active = state.catPanel || (state.cat !== 'all' ? state.cat : D.cats[0].key);
+  state.catPanel = active;
+  var left = D.cats.map(function (c) {
+    var n = ads.filter(function (a) { return a.cat === c.key; }).length;
+    return '<button type="button" class="cat-l' + (n ? '' : ' is-empty') + '" data-catpanel="' + c.key + '" aria-pressed="' + (c.key === active) + '"><span>' + esc(c[li()] || c.ua) + '</span><em>' + n + '</em></button>';
+  }).join('');
+  var co = catObj(active), inCat = ads.filter(function (a) { return a.cat === active; });
+  var right = '<h3>' + esc(co[li()] || co.ua) + '</h3><button type="button" class="cat-r all" data-pick="' + active + ':"><span>' + tr('sub_all') + '</span><em>' + inCat.length + '</em></button>' +
+    co.subs.map(function (sb) {
+      var n = inCat.filter(function (a) { return a.sub === sb.key; }).length;
+      return '<button type="button" class="cat-r' + (n ? '' : ' is-empty') + '" data-pick="' + active + ':' + sb.key + '"><span>' + esc(sb[li()] || sb.ua) + '</span><em>' + n + '</em></button>';
+    }).join('');
+  $('catalog-sheet').innerHTML = closeBtn() + '<h2>' + tr('catalog') + '</h2><div class="cat-grid"><div class="cat-left">' + left + '</div><div class="cat-right" id="cat-right">' + right + '</div></div>';
+  openDlg('dlg-catalog');
+}
+
 // ── events ──
 document.addEventListener('click', function (e) {
   var t = e.target;
@@ -430,8 +470,20 @@ document.addEventListener('click', function (e) {
     });
     return;
   }
+  if (t.closest('[data-catalog]')) { state.catPanel = null; openCatalog(); return; }
+  var cp = t.closest('[data-catpanel]');
+  if (cp) { state.catPanel = cp.getAttribute('data-catpanel'); openCatalog(); if (window.innerWidth < 720 && $('cat-right')) $('cat-right').scrollIntoView({ behavior: 'smooth' }); return; }
+  var pk = t.closest('[data-pick]');
+  if (pk) {
+    var pp = pk.getAttribute('data-pick').split(':');
+    $('dlg-catalog').close();
+    if (D.page !== 'home') { location.href = '/c/' + pp[0] + (pp[1] ? '/' + pp[1] : ''); return; }
+    state.cat = pp[0]; state.sub = pp[1] || null; renderHome(); $('feed-title').scrollIntoView({ behavior: 'smooth' }); return;
+  }
+  var sb = t.closest('[data-sub]');
+  if (sb) { state.sub = sb.getAttribute('data-sub') || null; renderHome(); return; }
   var c = t.closest('[data-cat]');
-  if (c) { state.cat = c.getAttribute('data-cat'); renderHome(); return; }
+  if (c) { state.cat = c.getAttribute('data-cat'); state.sub = null; renderHome(); return; }
   var cn = t.closest('[data-country]');
   if (cn) { state.country = cn.getAttribute('data-country'); state.city = null; renderHome(); return; }
   var l = t.closest('[data-lang]');
@@ -483,7 +535,7 @@ if (D.page === 'admin') (function () {
   var who = function (a) { return a ? esc(a.name || '') + (a.nick ? ' @' + esc(a.nick) : '') + ' · ID ' + a.id + (a.banned ? ' · ⛔ бан' : '') : '—'; };
   var stLabel = { pending: '⏳ На модерації', published: '✅ Опубліковано', rejected: '❌ Відхилено', expired: '⌛ Термін минув', deleted: '🗑 Видалено' };
   function adCard(a, acts) {
-    return '<div class="adm-card" data-adm-ad="' + a.id + '"><p class="sm"><b>' + a.no + '</b> · ' + (stLabel[a.status] || a.status) + ' · ' + esc(catFull(a.cat)) + ' · ' + esc(a.city) + ', ' + esc(countryName(a.country)) + '</p>' +
+    return '<div class="adm-card" data-adm-ad="' + a.id + '"><p class="sm"><b>' + a.no + '</b> · ' + (stLabel[a.status] || a.status) + ' · ' + esc(catFull(a.cat)) + (a.sub ? ' → ' + esc(subName(a.cat, a.sub)) : '') + ' · ' + esc(a.city) + ', ' + esc(countryName(a.country)) + '</p>' +
       '<h4>' + esc(a.title) + '</h4>' + (a.price ? '<p class="sm">💰 ' + esc(a.price) + '</p>' : '') +
       (a.photos.length ? '<div class="imgs">' + a.photos.map(function (p) { return '<a href="' + p + '" target="_blank" rel="noopener"><img src="' + p + '" alt=""></a>'; }).join('') + '</div>' : '') +
       '<pre>' + esc(a.text) + '</pre>' +

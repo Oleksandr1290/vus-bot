@@ -2,7 +2,7 @@
 
 import { tg, esc, now, fmtDate } from './tg.js';
 import { t } from './i18n.js';
-import { categoryByKey, hashtag, priceText } from './data.js';
+import { categoryByKey, hashtag, priceText, subcatByKey, subcatTag } from './data.js';
 
 export { tg, esc, now, fmtDate, t };
 export { adNo } from './i18n.js';
@@ -149,6 +149,7 @@ export async function ensureSchema(env) {
   try { await env.DB.prepare('ALTER TABLE reports ADD COLUMN msg_id INTEGER').run(); } catch (e) { /* already there */ }
   try { await env.DB.prepare('ALTER TABLE reports ADD COLUMN msg_text TEXT').run(); } catch (e) { /* already there */ }
   try { await env.DB.prepare('ALTER TABLE ads ADD COLUMN tags TEXT').run(); } catch (e) { /* already there */ }
+  try { await env.DB.prepare('ALTER TABLE ads ADD COLUMN subcat TEXT').run(); } catch (e) { /* already there */ }
   try { await env.DB.prepare('ALTER TABLE ads ADD COLUMN checked_at INTEGER').run(); } catch (e) { /* already there */ }
   try { await env.DB.prepare('ALTER TABLE users ADD COLUMN photo_url TEXT').run(); } catch (e) { /* already there */ }
   try { await env.DB.prepare('ALTER TABLE users ADD COLUMN photo_at INTEGER').run(); } catch (e) { /* already there */ }
@@ -377,7 +378,7 @@ export const tagsLine = (ad) => tagList(ad).map((x) => '#' + x).join(' ');
 
 export function buildPost(ad, env) {
   const cat = categoryByKey(ad.category);
-  const tags = [hashtag(ad.country), hashtag(ad.city), cat ? '#' + cat.tag : ''].filter(Boolean).join(' ');
+  const tags = [hashtag(ad.country), hashtag(ad.city), cat ? '#' + cat.tag : '', subcatTag(ad.category, ad.subcat)].filter(Boolean).join(' ');
   const bot = env.BOT_USERNAME || 'vus_ua_bot';
   const userTags = tagsLine(ad);
   const footer = (userTags ? `🏷 ${esc(userTags)}\n\n` : '') + (ad.id ? `🔢 Оголошення #${padNo(ad.id)}\n` : '') +
@@ -542,9 +543,16 @@ export const adByChannelMsg = (env, msgId) =>
 
 // ───────────────────────────── ad moderation card ─────────────────────────────
 
+export function categoryLabel(ad, L = 'ua') {
+  const cat = categoryByKey(ad.category);
+  const sub = subcatByKey(ad.category, ad.subcat || 'other');
+  return (cat ? (cat[L] || cat.ua) : ad.category) + (sub ? ' → ' + (sub[L] || sub.ua) : '');
+}
+
 export function adminCard(env, ad, author, statusLine = '') {
   return `🆕 <b>Оголошення #${padNo(ad.id)}</b> на модерації${ad.priority ? ' · ⚡ пріоритет' : ''}\n` +
     `Автор: ${userLabel(author, ad.user_id)}\n` +
+    `Рубрика: ${categoryLabel(ad)}\n` +
     `Сайт: ${ad.on_site ? 'так' : 'ні'}\n` +
     `────────────\n` +
     buildPost(ad, env) +

@@ -6,10 +6,10 @@ import {
   isOwner, isStaffId, logAction, logEvent,
   menuFor, navRow, pairs, send, sendHtml, showMenu, removeButtons, answer, whoName,
   sendPost, removeFromChannel, publishAd, postLink, adminCard, modButtons, sendAdminCard, channelKeyboard,
-  adNo, normTags, tagList, tagsLine, checkChannelAds,
+  adNo, normTags, tagList, tagsLine, checkChannelAds, categoryLabel,
 } from './common.js';
 import { menuKeyOf, LANGS } from './i18n.js';
-import { COUNTRIES, CATEGORIES, countryByCode, categoryByKey, parsePrice } from './data.js';
+import { COUNTRIES, CATEGORIES, countryByCode, categoryByKey, parsePrice, subcatsOf, subcatByKey } from './data.js';
 import {
   startReport, onReportInput, onReportButton, openReport,
   startApplication, onApplicationInput,
@@ -225,8 +225,8 @@ async function onMenu(env, user, key) {
 
 // ───────────────────────────── ad form ─────────────────────────────
 
-const FORM_STEPS = ['mode', 'country', 'city', 'cat', 'title', 'body', 'price', 'photos', 'contact', 'site', 'preview'];
-const FREE_STEPS = ['mode', 'country', 'city', 'cat', 'free', 'site', 'preview'];
+const FORM_STEPS = ['mode', 'country', 'city', 'cat', 'subcat', 'title', 'body', 'price', 'photos', 'contact', 'site', 'preview'];
+const FREE_STEPS = ['mode', 'country', 'city', 'cat', 'subcat', 'free', 'site', 'preview'];
 
 function stepsFor(data) {
   if (data.mode === 'free') return FREE_STEPS;
@@ -326,6 +326,11 @@ async function promptStep(env, user, step, data) {
       const btns = CATEGORIES.map((c) => ({ text: c[L] || c.ua, callback_data: `ad:cat:${c.key}` }));
       return send(env, user.id, t(L, 'ask_cat'), kb(pairs(btns)));
     }
+    case 'subcat': {
+      const cat = categoryByKey(data.category);
+      const btns = subcatsOf(data.category).map((s) => ({ text: s[L] || s.ua, callback_data: `ad:sc:${s.key}` }));
+      return send(env, user.id, t(L, 'ask_subcat', { cat: cat ? (cat[L] || cat.ua) : '' }), kb(pairs(btns)));
+    }
     case 'free':
       return send(env, user.id, t(L, 'ask_free'), kb([]));
     case 'title':
@@ -372,7 +377,7 @@ function draftToAd(user, d) {
   const firstLine = free ? String(d.freeText || '').split('\n').find((x) => x.trim()) || '' : '';
   return {
     id: 0, user_id: user.id, kind: free ? 'free' : 'form',
-    country: d.country, city: d.city, category: d.category,
+    country: d.country, city: d.city, category: d.category, subcat: d.subcat || 'other',
     title: free ? firstLine.slice(0, 60) : d.title,
     body: free ? d.freeText : d.body,
     price: free ? 'none' : (d.price || 'none'),
@@ -502,7 +507,7 @@ async function onFreeInput(env, user, session, msg) {
   return goStep(env, user, 'tags', s.data);
 }
 
-const BUTTON_STATE = { m: 'mode', c: 'country', ci: 'city', cat: 'cat', pr: 'price', ph: 'photos', ct: 'contact', fr: 'free', tg: 'tags', site: 'site', sub: 'preview', redo: 'preview' };
+const BUTTON_STATE = { m: 'mode', c: 'country', ci: 'city', cat: 'cat', sc: 'subcat', pr: 'price', ph: 'photos', ct: 'contact', fr: 'free', tg: 'tags', site: 'site', sub: 'preview', redo: 'preview' };
 
 async function onAdButton(env, user, cq, parts) {
   const L = user.lang;
@@ -550,8 +555,14 @@ async function onAdButton(env, user, cq, parts) {
       return goStep(env, user, 'cat', data);
     }
     case 'cat':
+      if (!categoryByKey(parts[2])) return promptStep(env, user, 'cat', data);
       data.category = parts[2];
-      return goStep(env, user, nextStep('cat', data), data);
+      delete data.subcat;
+      return goStep(env, user, 'subcat', data);
+    case 'sc':
+      if (!subcatByKey(data.category, parts[2])) return promptStep(env, user, 'subcat', data);
+      data.subcat = parts[2];
+      return goStep(env, user, nextStep('subcat', data), data);
     case 'pr': data.price = parts[2]; return goStep(env, user, 'photos', data);
     case 'ph': if (parts[2] === 'none') data.photos = []; return goStep(env, user, 'contact', data);
     case 'ct':
@@ -579,9 +590,9 @@ async function submitAd(env, user, data) {
   }
   const d = draftToAd(user, data);
   const res = await env.DB.prepare(
-    `INSERT INTO ads (user_id, kind, country, city, category, title, body, price, photos, contact, on_site, tags, status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
-  ).bind(user.id, d.kind, d.country, d.city, d.category, d.title, d.body, d.price, d.photos, d.contact, d.on_site, d.tags || null, now()).run();
+    `INSERT INTO ads (user_id, kind, country, city, category, subcat, title, body, price, photos, contact, on_site, tags, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
+  ).bind(user.id, d.kind, d.country, d.city, d.category, d.subcat || 'other', d.title, d.body, d.price, d.photos, d.contact, d.on_site, d.tags || null, now()).run();
   const id = res.meta.last_row_id;
   await clearSession(env, user.id);
   const ad = await getAd(env, id);
@@ -680,6 +691,7 @@ function myAdText(L, ad) {
   let s = `<b>#${adNo(ad.id)} · ${esc(ad.title)}</b>\n${t(L, `status_${ad.status}`)}`;
   if (ad.status === 'published') s += `\n${t(L, 'until', { d: fmtDate(ad.expires_at) })}`;
   if (ad.status === 'published' || ad.status === 'expired') s += `\n👁 ${ad.views || 0} · 📞 ${ad.contact_clicks || 0}`;
+  s += `\n📂 ${esc(categoryLabel(ad, L))}`;
   if (tagList(ad).length) s += `\n🏷 ${esc(tagsLine(ad))}`;
   if (ad.status === 'published' && ad.on_site && env_SITE) s += `\n🌐 ${env_SITE}/ad/${ad.id}`;
   return s;

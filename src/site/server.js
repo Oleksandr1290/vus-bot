@@ -3,7 +3,7 @@
 import { tg, getSetting, logEvent } from '../common.js';
 import { donationsOn } from '../community.js';
 import { handleApi, currentUser } from './api.js';
-import { activeAds, oneAd, publicAd, fxRates, memberCounts, weekCounts, popularCombos, parseLanding } from './data.js';
+import { activeAds, oneAd, publicAd, fxRates, memberCounts, weekCounts, popularCombos, subCombos, parseLanding } from './data.js';
 import { homePage, adPage, docPage, sitemap, adminPage, ASSET_VERSION } from './page.js';
 import { SITE_T } from './i18n.js';
 import APP_CSS from './app.css.txt';
@@ -84,7 +84,7 @@ export async function handleSite(request, env, ctx) {
 
   if (path === '/sitemap.xml') {
     const ads = await activeAds(env, 2000);
-    return new Response(sitemap(env, ads, popularCombos(ads, 200)), { headers: { 'content-type': 'application/xml; charset=utf-8' } });
+    return new Response(sitemap(env, ads, popularCombos(ads, 200).concat(subCombos(ads))), { headers: { 'content-type': 'application/xml; charset=utf-8' } });
   }
   if (path === '/rules' || path === '/privacy') return html(docPage(env, { lang, kind: path.slice(1), donate }));
 

@@ -1,7 +1,7 @@
 // Data helpers for the website: active ads, counters, exchange rates, ordering.
 
 import { tg, now, DAY, getSetting, setSetting, groupId, levelOf } from '../common.js';
-import { COUNTRIES, CATEGORIES, categoryByKey, priceText } from '../data.js';
+import { COUNTRIES, CATEGORIES, categoryByKey, priceText, subcatsOf, subcatByKey } from '../data.js';
 
 // Country → currency for the "≈ in local money" hint (rates from the National Bank of Ukraine).
 export const CURRENCY = {
@@ -84,7 +84,7 @@ export function publicAd(ad, inviteCount = 0) {
   const photos = JSON.parse(ad.photos || '[]');
   const free = ad.kind === 'free';
   return {
-    id: ad.id, no: '#' + String(ad.id).padStart(8, '0'), tags: String(ad.tags || '').split(',').filter(Boolean), cat: ad.category, country: ad.country, cc: c ? c.code : null, city: ad.city,
+    id: ad.id, sub: subcatByKey(ad.category, ad.subcat) ? ad.subcat : 'other', no: '#' + String(ad.id).padStart(8, '0'), tags: String(ad.tags || '').split(',').filter(Boolean), cat: ad.category, country: ad.country, cc: c ? c.code : null, city: ad.city,
     title: free ? firstLine(ad.body).slice(0, 90) : ad.title,
     text: ad.body || '', free,
     price: free ? '' : (priceText(ad.price) || ''), ...priceNums(free ? '' : ad.price),
@@ -128,10 +128,21 @@ export function popularCombos(ads, max = 12) {
   });
 }
 
-// /c/<category|all>/<country code>/<city slug?> → filter
+// Subcategory pages with ads: /c/<category>/<subcategory>
+export function subCombos(ads) {
+  const m = new Map();
+  for (const a of ads) { const k = `${a.cat}|${a.sub}`; m.set(k, (m.get(k) || 0) + 1); }
+  return [...m.entries()].map(([k, n]) => { const [cat, sub] = k.split('|'); return { cat, sub, n, path: `/c/${cat}/${sub}` }; });
+}
+
+// /c/<category|all>/<subcategory?>/<country code>/<city slug?> → filter
 export function parseLanding(parts) {
-  const [cat, cc, citySlug] = parts;
-  const out = { cat: cat && (cat === 'all' || categoryByKey(cat)) ? cat : 'all', country: null, city: null };
+  parts = parts.filter(Boolean);
+  const cat = parts[0];
+  let sub = null;
+  if (cat && categoryByKey(cat) && parts[1] && subcatByKey(cat, parts[1])) { sub = parts[1]; parts = [cat, ...parts.slice(2)]; }
+  const [, cc, citySlug] = parts;
+  const out = { cat: cat && (cat === 'all' || categoryByKey(cat)) ? cat : 'all', sub, country: null, city: null };
   const c = cc ? COUNTRIES.find((x) => x.code.toLowerCase() === cc.toLowerCase()) : null;
   if (c) {
     out.country = c.ua;
