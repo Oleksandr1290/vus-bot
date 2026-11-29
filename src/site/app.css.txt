@@ -428,3 +428,11 @@
   @media (max-width:719px){ .wheel-cols{grid-template-columns:1fr} }
   .wheel-intro{color:var(--graphite);font-size:16px;line-height:1.5;margin:6px 0 0;max-width:60ch}
   .fab[hidden]{display:none!important}
+  .nav-wheel{font-weight:600;text-decoration:none;color:var(--ink);white-space:nowrap}
+  .wheel-banner{display:flex;align-items:center;gap:18px;background:#1B201D;color:#fff;border-radius:20px;padding:20px 24px;margin:8px 0 28px;text-decoration:none}
+  .wheel-banner .wb-icon{font-size:44px;line-height:1}
+  .wheel-banner .wb-text{flex:1;display:flex;flex-direction:column;gap:4px}
+  .wheel-banner b{font-size:22px}
+  .wheel-banner small{color:rgba(255,255,255,.75);font-size:15px;line-height:1.4}
+  .wheel-banner .btn{background:#F2C94C;color:#1B201D;border-color:#F2C94C;white-space:nowrap}
+  @media (max-width:719px){ .wheel-banner{flex-wrap:wrap;padding:18px} .wheel-banner .btn{width:100%;justify-content:center} }

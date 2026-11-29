@@ -6,7 +6,7 @@ import { tt } from './i18n.js';
 import { DOCS } from './docs.js';
 import { CURRENCY, cityLatin, slug } from './data.js';
 
-export const ASSET_VERSION = '10';
+export const ASSET_VERSION = '11';
 
 const catName = (lang, key) => { const c = categoryByKey(key); return c ? (c[lang] || c.ua).replace(/^\S+\s/, '') : key; };
 const subName = (lang, cat, sub) => { const s = subcatByKey(cat, sub); return s ? (s[lang] || s.ua) : ''; };
@@ -54,6 +54,7 @@ function header(lang) {
   <a class="brand" href="/" aria-label="ВУС"><b><span>В</span><span>У</span><span>С</span></b><span data-t="tagline">${tt(lang, 'tagline')}</span></a>
   <nav>
     <a class="hide-s" href="/#how" data-t="nav_how">${tt(lang, 'nav_how')}</a>
+    <a class="nav-wheel" href="/koleso">🎡 <span data-t="nav_wheel">${tt(lang, 'nav_wheel')}</span></a>
     <div class="lang" role="group" aria-label="Мова / Language">${lb('ua', 'UA')}${lb('en', 'EN')}</div>
     <span id="auth"><button class="tg-login" type="button" data-login>${TG_ICON}<span data-t="login">${tt(lang, 'login')}</span></button></span>
     <button class="btn" type="button" data-open-post data-t="post">${tt(lang, 'post')}</button>
@@ -68,6 +69,7 @@ function footer(lang, env) {
   <a href="https://t.me/${ch}" data-t="l_channel">${tt(lang, 'l_channel')}</a>
   <a href="https://t.me/${gr}" data-t="l_chat">${tt(lang, 'l_chat')}</a>
   <a href="https://t.me/${bot}">@${bot}</a>
+  <a href="/koleso">🎡 <span data-t="nav_wheel">${tt(lang, 'nav_wheel')}</span></a>
   <a href="/rules" data-t="f_rules">${tt(lang, 'f_rules')}</a>
   <a href="/privacy" data-t="f_privacy">${tt(lang, 'f_privacy')}</a>
   <a href="#" data-idea data-t="f_idea">${tt(lang, 'f_idea')}</a>
@@ -203,6 +205,13 @@ export function homePage(env, { lang, ads, fx, counts, week, popular, preset = n
       </div>
       <div class="grid" id="feed">${feed || `<div class="zero"><p class="big">${tt(lang, 'zero_t')}</p><p>${tt(lang, 'zero_p')}</p></div>`}</div>
     </div>
+  </section>
+  <section class="wrap">
+    <a class="wheel-banner" href="/koleso">
+      <span class="wb-icon" aria-hidden="true">🎡</span>
+      <span class="wb-text"><b data-t="wb_t">${tt(lang, 'wb_t')}</b><small data-t="wb_p">${tt(lang, 'wb_p')}</small></span>
+      <span class="btn" data-t="wb_btn">${tt(lang, 'wb_btn')}</span>
+    </a>
   </section>
   <section class="wrap">
     <div class="community">
