@@ -554,7 +554,8 @@ if (D.page === 'wheel') (function () {
     var d = data;
     draw(d.sectors);
     $('wheel-odds').innerHTML = d.sectors.map(function (s) { return '<tr><td>' + esc(s.label) + '</td><td>' + s.chance + '%</td></tr>'; }).join('');
-    $('wheel-fund').textContent = '💎 Призовий фонд: ' + d.fund + ' ⭐ · 50% донатів зірками йде на призи';
+    // The prize fund is shown only after donations are switched on.
+    if (D.donate && D.donate.on) { $('wheel-fund').hidden = false; $('wheel-fund').textContent = '💎 Призовий фонд: ' + d.fund + ' ⭐'; }
     $('wheel-winners').innerHTML = d.winners.length ? d.winners.map(function (w) {
       return '<li><b>' + esc(w.name) + '</b>' + (w.city ? ', ' + esc(w.city) : '') + ' · ' + esc(w.label) + ' · <span class="sm">' + ago(Math.floor((Date.now() / 1000 - w.ts) / 3600)) + '</span></li>';
     }).join('') : '<li class="sm">Тут з’являться перші переможці.</li>';
