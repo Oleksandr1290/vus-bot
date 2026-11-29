@@ -6,7 +6,7 @@ import { tt } from './i18n.js';
 import { DOCS } from './docs.js';
 import { CURRENCY, cityLatin, slug } from './data.js';
 
-export const ASSET_VERSION = '9';
+export const ASSET_VERSION = '10';
 
 const catName = (lang, key) => { const c = categoryByKey(key); return c ? (c[lang] || c.ua).replace(/^\S+\s/, '') : key; };
 const subName = (lang, cat, sub) => { const s = subcatByKey(cat, sub); return s ? (s[lang] || s.ua) : ''; };
@@ -314,7 +314,7 @@ export function adminPage(env, { lang, adId = null, tab = null }) {
   return layout(env, { lang, title: 'Адмін-панель | ВУС', desc: 'ВУС', path: '/admin', body, data: baseData(env, lang, { page: 'admin', adId, tab }), noindex: true });
 }
 
-// 🎡 Wheel of fortune page (also opened as a Telegram Mini App from the bot).
+// 🎡 Wheel of fortune page on the website.
 export function wheelPage(env, { lang, donate }) {
   const body = `<main class="wrap detail wheel-wrap">
   <p class="crumbs"><a href="/">← ВУС</a></p>
@@ -347,5 +347,5 @@ export function wheelPage(env, { lang, donate }) {
   </div>
 </main>`;
   return layout(env, { lang, title: 'Колесо фортуни | ВУС', desc: 'Безкоштовне колесо фортуни для учасників спільноти ВУС', path: '/koleso', body,
-    data: baseData(env, lang, { page: 'wheel', donate }), head: '<script src="https://telegram.org/js/telegram-web-app.js?57"></script>' });
+    data: baseData(env, lang, { page: 'wheel', donate }) });
 }

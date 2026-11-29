@@ -531,13 +531,11 @@ if (D.page === 'ad' && D.ad) {
   };
 }
 
-// ── 🎡 wheel of fortune (/koleso, also a Telegram Mini App) ──
+// ── 🎡 wheel of fortune (/koleso) ──
 if (D.page === 'wheel') (function () {
   var COLORS = ['#2E7D5B', '#F2C94C', '#2F80ED', '#EB5757', '#9B51E0', '#F2994A', '#27AE60', '#56CCF2', '#BB6BD9'];
   var data = null, rot = 0, busy = false;
   [].forEach.call(document.querySelectorAll('.fab'), function (f) { f.hidden = true; });
-  var tgApp = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
-  if (tgApp) { try { tgApp.ready(); tgApp.expand(); } catch (e) {} }
   var pt = function (r, deg) { var a = deg * Math.PI / 180; return (r * Math.sin(a)).toFixed(2) + ',' + (-r * Math.cos(a)).toFixed(2); };
   function draw(sectors) {
     var n = sectors.length, a = 360 / n, out = '<g id="wheel-g" style="transform:rotate(' + rot + 'deg)">';
@@ -611,7 +609,6 @@ if (D.page === 'wheel') (function () {
         var res = $('wheel-result');
         res.innerHTML = r.prize === 'nothing' ? '🙂 Цього разу без призу. Пощастить наступного разу!' : '🎉 <b>' + esc(r.label) + '</b>' + (r.note ? '<br><span class="sm">' + esc(r.note) + '</span>' : '') + (r.prize !== 'extra' && r.prize !== 'nothing' ? '<br><span class="sm">Деталі надіслали вам у бот.</span>' : '');
         res.hidden = false;
-        if (tgApp && tgApp.HapticFeedback) try { tgApp.HapticFeedback.notificationOccurred('success'); } catch (e) {}
         var keep = rot; load().then(function () { rot = keep; });
       }, reduce ? 300 : 4800);
     });
@@ -624,9 +621,7 @@ if (D.page === 'wheel') (function () {
       api('/api/wheel/use', { body: { coupon: id, ad: ad } }).then(function (r) { toast(r && r.ok ? r.msg : r && r.error === 'week_limit' ? 'Це оголошення вже отримувало приз цього тижня' : 'Не вдалося застосувати'); load(); });
     }
   });
-  // Inside Telegram: log in silently with the Mini App data, no button needed.
-  if (tgApp) api('/api/tg-webapp-login', { body: { initData: tgApp.initData } }).then(function (r) { if (r && r.ok) setMe(r); load(); });
-  else load();
+  load();
 })();
 
 // ── owner admin panel (/admin) ──

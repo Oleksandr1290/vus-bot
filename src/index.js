@@ -216,7 +216,7 @@ async function showAdByNumber(env, user, id) {
 async function showWheelLink(env, user) {
   if (!env.SITE_URL || !(await wheelOn(env))) return send(env, user.id, '🎡 Колесо зараз вимкнене.');
   return send(env, user.id, '🎡 Колесо фортуни ВУС: крутіть безкоштовно раз на тиждень, а за кожного запрошеного друга отримуйте бонусне обертання (до 3 на тиждень).',
-    { reply_markup: { inline_keyboard: [[{ text: '🎡 Крутити колесо', web_app: { url: `${env.SITE_URL}/koleso` } }]] } });
+    { reply_markup: { inline_keyboard: [[{ text: '🎡 Крутити колесо', url: `${env.SITE_URL}/koleso` }]] } });
 }
 
 async function onMenu(env, user, key) {
@@ -234,7 +234,7 @@ async function onMenu(env, user, key) {
         [{ text: { ua: '🔔 Сповіщення', ru: '🔔 Уведомления', en: '🔔 Alerts' }[L] || '🔔', callback_data: 'com:alerts' },
          { text: t(L, 'menu_idea'), callback_data: 'com:idea' }],
       ];
-      if (env.SITE_URL && (await wheelOn(env))) kb.push([{ text: { ua: '🎡 Колесо фортуни', ru: '🎡 Колесо фортуны', en: '🎡 Wheel of fortune' }[L] || '🎡', web_app: { url: `${env.SITE_URL}/koleso` } }]);
+      if (env.SITE_URL && (await wheelOn(env))) kb.push([{ text: { ua: '🎡 Колесо фортуни', ru: '🎡 Колесо фортуны', en: '🎡 Wheel of fortune' }[L] || '🎡', url: `${env.SITE_URL}/koleso` }]);
       if (await donationsOn(env)) kb.push([{ text: { ua: '☕ Подякувати', ru: '☕ Поблагодарить', en: '☕ Say thanks' }[L] || '☕', callback_data: 'com:donate' }]);
       kb.push([{ text: t(L, 'change_lang'), callback_data: 'lang:menu' }]);
       return send(env, user.id, t(L, 'help', {

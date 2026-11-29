@@ -9,7 +9,7 @@ import { contactKeys, contactLimit, afterSubmit, flagSuspect } from '../protect.
 import { parsePrice, categoryByKey, subcatByKey, COUNTRIES } from '../data.js';
 import { membership, notifyAlerts, createIdea, donationsOn } from '../community.js';
 import { createReport } from '../staff.js';
-import { verifyTelegramLogin, verifyWebAppData, makeSessionCookie, clearSessionCookie, sessionUserId, visitorHash } from './auth.js';
+import { verifyTelegramLogin, makeSessionCookie, clearSessionCookie, sessionUserId, visitorHash } from './auth.js';
 import { wheelOn, sectors, fund, eligibility, spinsInfo, spin, useCoupon, winners, couponsOf, PRIZES } from '../wheel.js';
 import { limitsFor, publicAd, oneAd, countryByName } from './data.js';
 import { LEVELS } from '../common.js';
@@ -250,18 +250,6 @@ export async function handleApi(env, request, path) {
     await logEvent(env, 'site_login', user.id);
     return json(await meInfo(env, user), 200, { 'set-cookie': await makeSessionCookie(env, user.id, user.sess_ver || 0, user.isStaff) });
   }
-  if (path === '/api/tg-webapp-login' && method === 'POST') {
-    const b = await body();
-    const tgUser = await verifyWebAppData(env, b.initData);
-    if (!tgUser) return fail('login', 401);
-    const user = await upsertUser(env, { id: tgUser.id, first_name: tgUser.first_name, username: tgUser.username }, { detect: true });
-    if (user.banned) return fail('banned', 403);
-    await refreshPhoto(env, user, tgUser.photo_url, true);
-    user.isOwner = isOwner(env, user.id);
-    await logEvent(env, 'site_login', user.id, 'miniapp');
-    return json(await meInfo(env, user), 200, { 'set-cookie': await makeSessionCookie(env, user.id, user.sess_ver || 0, user.isStaff) });
-  }
-
   // 🎡 Wheel: public part (sectors, odds, fund, winners) + personal part when logged in.
   if (path === '/api/wheel') {
     const out = { ok: true, on: await wheelOn(env), sectors: (await sectors(env)).map((x) => ({ key: x.key, chance: x.chance, label: PRIZES[x.key].ua, short: PRIZES[x.key].short })),

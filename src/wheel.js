@@ -1,4 +1,4 @@
-// 🎡 Wheel of fortune: free weekly spins for community members, prizes from the platform itself,
+// 🎡 Wheel of fortune (a page on the website): free weekly spins for community members, prizes from the platform itself,
 // and Telegram Premium paid from the prize fund (50% of Stars donations).
 // The result is always decided here on the server; the page only animates to it.
 
@@ -445,7 +445,7 @@ export async function cronWheel(env) {
     await env.DB.prepare('UPDATE wheel_wait SET notified = 1 WHERE user_id = ?').bind(u.id).run();
     const url = env.SITE_URL ? `${env.SITE_URL}/koleso` : null;
     await send(env, u.id, '🎡 Колесо фортуни для вас відкрите! Крутіть раз на тиждень і отримуйте бонусні обертання за друзів.',
-      url ? { reply_markup: { inline_keyboard: [[{ text: '🎡 Крутити колесо', web_app: { url } }]] } } : {});
+      url ? { reply_markup: { inline_keyboard: [[{ text: '🎡 Крутити колесо', url }]] } } : {});
   }
 }
 
