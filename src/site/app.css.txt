@@ -109,13 +109,15 @@
   .curator-line{margin:0 0 12px;font-size:14px;color:var(--graphite)}
   .curator-line a{color:var(--ink);font-weight:600}
   .contact{margin:0 -20px;padding:12px 20px;border-top:1.5px dashed #B9C1B5;font-weight:600;display:none}
-  .contact.open{display:block}
+  .contact.open{display:block;animation:contact-in .35s ease-out}
+  @keyframes contact-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
   .tabs{display:flex;margin:0 -20px;border-top:1.5px dashed #B9C1B5}
   .star .tabs,.star .tabs button,.star .contact{border-color:rgba(27,32,29,.3)}
   .tabs button{flex:1 1 0;min-width:0;height:84px;white-space:nowrap;border:0;border-right:1.5px dashed #B9C1B5;background:none;cursor:pointer;font:600 11px var(--body);color:var(--graphite);writing-mode:vertical-rl;transform:rotate(180deg);padding:0;transition:transform .45s cubic-bezier(.3,.7,.4,1), opacity .45s}
   .tabs button:last-child{border-right:0}
   .tabs button:hover{color:var(--ink);background:rgba(0,0,0,.03)}
-  .tabs button.torn{transform:rotate(200deg) translate(-18px,-30px);opacity:0;pointer-events:none}
+  .tabs button.torn{transform:rotate(196deg) translate(-10px,-26px);opacity:0;pointer-events:none}
+  @media (prefers-reduced-motion:reduce){.tabs button,.contact.open{transition:none;animation:none}}
   .empty{background:var(--paper);border-radius:16px;padding:28px;text-align:center}
   .empty p{margin:0 0 14px}
 

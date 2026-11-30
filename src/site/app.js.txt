@@ -441,7 +441,10 @@ document.addEventListener('click', function (e) {
   var tab = t.closest('.tabs button');
   if (tab && tab.closest('.ad')) {
     var art = tab.closest('.ad'), box = art.querySelector('.contact');
-    art.querySelectorAll('.tabs button').forEach(function (b) { b.classList.add('torn'); });
+    // Only the tab that was pressed tears off, like a real paper notice; the rest stay in place.
+    if (tab.classList.contains('torn')) return;
+    tab.classList.add('torn');
+    if (box.classList.contains('open')) return;
     revealContact(art.getAttribute('data-id'), function (c) { box.innerHTML = esc(tr('contact')) + ': ' + contactLinks(c); box.classList.add('open'); });
     return;
   }
