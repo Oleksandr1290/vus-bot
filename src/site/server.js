@@ -6,6 +6,7 @@ import { handleApi, currentUser } from './api.js';
 import { activeAds, oneAd, publicAd, fxRates, memberCounts, weekCounts, popularCombos, subCombos, parseLanding } from './data.js';
 import { homePage, adPage, docPage, sitemap, adminPage, wheelPage, ASSET_VERSION } from './page.js';
 import { SITE_T } from './i18n.js';
+import { curators } from '../team.js';
 import APP_CSS from './app.css.txt';
 import APP_JS from './app.js.txt';
 
@@ -122,7 +123,8 @@ export async function handleSite(request, env, ctx) {
 
   const [ads, fx, counts, week] = await Promise.all([activeAds(env), fxRates(env), memberCounts(env), weekCounts(env)]);
   await logEvent(env, 'site_view', null, preset ? 'landing' : 'home');
-  return html(homePage(env, { lang, ads, fx, counts, week, popular: popularCombos(ads), preset, donate }));
+  const cur = preset && (preset.city || preset.country) ? await curators(env) : [];
+  return html(homePage(env, { lang, ads, fx, counts, week, popular: popularCombos(ads), preset, donate, curators: cur }));
 }
 
 export { ASSET_VERSION };

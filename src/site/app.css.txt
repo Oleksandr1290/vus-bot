@@ -104,6 +104,10 @@
   .ad .text{margin:0 0 12px;font-size:15px;color:#333B36}
   .ad .meta{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--graphite);margin-bottom:14px}
   .ad .badge{font-weight:600;color:var(--ink)}
+  .team-b{font-size:12px;font-weight:600;color:var(--ink);background:rgba(0,87,183,.08);border-radius:999px;padding:2px 8px;white-space:nowrap}
+  .team-line{margin:0 0 10px}
+  .curator-line{margin:0 0 12px;font-size:14px;color:var(--graphite)}
+  .curator-line a{color:var(--ink);font-weight:600}
   .contact{margin:0 -20px;padding:12px 20px;border-top:1.5px dashed #B9C1B5;font-weight:600;display:none}
   .contact.open{display:block}
   .tabs{display:flex;margin:0 -20px;border-top:1.5px dashed #B9C1B5}

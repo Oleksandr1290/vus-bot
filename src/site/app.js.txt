@@ -65,6 +65,7 @@ function card(ad) {
     '<h4>' + (ad.h < 24 ? '<span class="new">' + tr('newb') + '</span>' : '') + '<a href="/ad/' + ad.id + '">' + esc(ad.title) + '</a></h4>' +
     (ad.price ? '<p class="price">' + esc(ad.price) + approx(ad) + '</p>' : '') +
     '<p class="text">' + esc(line) + '</p>' + tags +
+    (ad.team == null ? '' : '<p class="team-line"><span class="team-b">' + esc(ad.team ? tr('curator_b', { x: ad.team }) : tr('team_b')) + '</span></p>') +
     '<div class="meta"><span>' + ago(ad.h) + ' · <span class="views">👁 ' + ad.views + '</span></span>' + (ad.star ? '<span class="badge">' + tr('star') + '</span>' : '') + '</div>' +
     (ad.hasContact ? '<p class="contact" aria-live="polite"></p>' : '') + tabs + '</article>';
 }

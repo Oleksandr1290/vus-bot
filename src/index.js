@@ -21,6 +21,7 @@ import { cronNight } from './ai.js';
 import { isSiteRequest, handleSite } from './site/server.js';
 import { contactKeys, contactLimit, afterSubmit, cronSuspectDigest, cronHideMembersHint } from './protect.js';
 import { onWheelButton, cronWheel, wheelOn } from './wheel.js';
+import { cronTeam } from './team.js';
 import {
   requireMembership, askIdea, onIdeaText, onIdeaButton, onIdeaReplyInput, askDeleteData, onDeleteDataButton,
   showDonate, onDonateButton, onPreCheckout, onPayment, cronDonations, donationsOn,
@@ -88,6 +89,7 @@ export default {
         try {
           await cronSuspectDigest(env);
           await cronWheel(env);
+          await cronTeam(env);
           await cronHideMembersHint(env, await groupId(env));
           const day = Math.floor(Date.now() / 86400000);
           await env.DB.prepare('DELETE FROM site_hits WHERE day < ?').bind(day - 1).run();
@@ -210,7 +212,9 @@ async function showAdByNumber(env, user, id) {
   if (env.SITE_URL && ad.status === 'published' && ad.on_site) rows.push([{ text: '🌐 Сайт', url: `${env.SITE_URL}/ad/${ad.id}` }]);
   if (user.isOwner && env.SITE_URL) rows.push([{ text: '🛠 Керувати в адмін-панелі', url: `${env.SITE_URL}/admin?ad=${ad.id}` }]);
   const status = user.isOwner || ad.user_id === user.id ? `\n${t(L, `status_${ad.status}`)} · 👁 ${ad.views || 0} · 📞 ${ad.contact_clicks || 0}` : '';
-  return send(env, user.id, `🔢 #${adNo(ad.id)}${status}`, rows.length ? { reply_markup: { inline_keyboard: rows } } : {});
+  const tm = isOwner(env, ad.user_id) ? { curator: null } : await env.DB.prepare('SELECT curator FROM admins WHERE user_id = ?').bind(ad.user_id).first();
+  const team = tm ? (tm.curator ? `\n🛡 Куратор ВУС · ${tm.curator}` : '\n🛡 Команда ВУС') : '';
+  return send(env, user.id, `🔢 #${adNo(ad.id)}${team}${status}`, rows.length ? { reply_markup: { inline_keyboard: rows } } : {});
 }
 
 async function showWheelLink(env, user) {
@@ -654,6 +658,11 @@ async function onModeration(env, cq, parts) {
     return answer(env, cq, 'Вже оброблено');
   }
 
+  // Nobody moderates their own ad (except the owner): another admin has to check it.
+  if (String(ad.user_id) === String(cq.from.id) && !isOwner(env, cq.from.id) && action !== 'back') {
+    return answer(env, cq, 'Своє оголошення перевіряє інший адмін.', true);
+  }
+
   if (action === 'no') {
     await tg(env, 'editMessageReplyMarkup', {
       chat_id: msg.chat.id, message_id: msg.message_id,
@@ -827,7 +836,7 @@ async function onCallback(cq, env) {
   }
 
   // Staff buttons (also pressed in the admin channel, e.g. admin applications).
-  if (['pan', 'adr', 'usr', 'adm', 'app', 'post', 'st', 'cfg', 'ai'].includes(parts[0])) {
+  if (['pan', 'adr', 'usr', 'adm', 'app', 'post', 'st', 'cfg', 'ai', 'prm'].includes(parts[0])) {
     if (!user.isStaff) return answer(env, cq, 'Лише для адміністраторів', true);
     return onStaffButton(env, user, cq, parts);
   }

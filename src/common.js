@@ -161,6 +161,9 @@ export async function ensureSchema(env) {
     `CREATE TABLE IF NOT EXISTS alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, category TEXT, country TEXT,
        city TEXT, created_at INTEGER NOT NULL)`,
     `CREATE INDEX IF NOT EXISTS idx_alerts_user ON alerts(user_id)`,
+    `CREATE TABLE IF NOT EXISTS admin_out (user_id INTEGER PRIMARY KEY, at INTEGER NOT NULL, reason TEXT)`,
+    `CREATE TABLE IF NOT EXISTS promos (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, text TEXT NOT NULL, photo TEXT,
+       status TEXT NOT NULL DEFAULT 'pending', month TEXT NOT NULL, msg_id INTEGER, created_at INTEGER NOT NULL, decided_at INTEGER)`,
   ];
   await env.DB.batch(stmts.map((s) => env.DB.prepare(s)));
   // New column for ads sent as ready-made text (fails harmlessly if it already exists).
@@ -181,6 +184,16 @@ export async function ensureSchema(env) {
   try { await env.DB.prepare('ALTER TABLE ads ADD COLUMN checked_at INTEGER').run(); } catch (e) { /* already there */ }
   try { await env.DB.prepare('ALTER TABLE users ADD COLUMN photo_url TEXT').run(); } catch (e) { /* already there */ }
   try { await env.DB.prepare('ALTER TABLE users ADD COLUMN photo_at INTEGER').run(); } catch (e) { /* already there */ }
+  // Team (update 23): roles, curators, activity. Existing admins become moderators, active from today.
+  for (const q of ['ALTER TABLE admins ADD COLUMN role TEXT', 'ALTER TABLE admins ADD COLUMN curator TEXT',
+    'ALTER TABLE admins ADD COLUMN by_bot INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE admins ADD COLUMN last_active INTEGER',
+    'ALTER TABLE admins ADD COLUMN warned_at INTEGER']) {
+    try { await env.DB.prepare(q).run(); } catch (e) { /* already there */ }
+  }
+  if (!(await getSetting(env, 'team_v1'))) {
+    await env.DB.prepare("UPDATE admins SET role = 'mod', last_active = ? WHERE role IS NULL").bind(now()).run();
+    await setSetting(env, 'team_v1', String(now()));
+  }
   // One-time: remove all test ads and start numbering from #00000001 (owner's decision, update 11).
   if (!(await getSetting(env, 'reset_ads_v1'))) {
     for (const q of ['DELETE FROM ads', 'DELETE FROM reports WHERE ad_id IS NOT NULL', 'DELETE FROM bumps',
@@ -215,6 +228,7 @@ export const ADMIN_CMDS = [
   { command: 'user', description: 'Картка користувача: /user @нік або ID' },
   { command: 'unban', description: 'Зняти бан або мут: /unban @нік або ID' },
   { command: 'log', description: 'Останні 20 рішень адмінів' },
+  { command: 'promo', description: 'Пост про свій проєкт (раз на місяць)' },
 ];
 export const OWNER_CMDS = [
   ...ADMIN_CMDS,
@@ -222,6 +236,8 @@ export const OWNER_CMDS = [
   { command: 'members', description: 'Статистика учасників' },
   { command: 'settings', description: 'Налаштування бота' },
   { command: 'applications', description: 'Заявки в адміни' },
+  { command: 'team', description: 'Команда: ролі, куратори, активність' },
+  { command: 'vote', description: 'Голосування в каналі адмінів' },
   { command: 'post', description: 'Новина в канал і групу' },
   { command: 'setup', description: 'Оновити службові пости і права' },
 ];
@@ -263,8 +279,10 @@ export async function syncAdminStatus(env, user, force = false) {
 
   const listed = await isAdminId(env, user.id);
   const lang = user.lang || 'ua';
-  if (st.admin && !listed) {
-    await env.DB.prepare('INSERT INTO admins (user_id, added_at) VALUES (?, ?) ON CONFLICT(user_id) DO NOTHING').bind(user.id, now()).run();
+  // Removed for inactivity or by the owner: not re-added just because Telegram still lists them as admin.
+  const out = st.admin && !listed ? await env.DB.prepare('SELECT 1 AS x FROM admin_out WHERE user_id = ?').bind(user.id).first() : null;
+  if (st.admin && !listed && !out) {
+    await env.DB.prepare('INSERT INTO admins (user_id, added_at, last_active) VALUES (?1, ?2, ?2) ON CONFLICT(user_id) DO NOTHING').bind(user.id, now()).run();
     await setStaffCommands(env, user.id, false);
     await logAction(env, 0, 'admin_add', user.id, 'визначено автоматично');
     let link = '';
@@ -322,6 +340,8 @@ export const isStaffId = async (env, id) => isOwner(env, id) || (await isAdminId
 export async function logAction(env, adminId, action, targetId, details = '') {
   await env.DB.prepare('INSERT INTO admin_log (admin_id, action, target_id, details, created_at) VALUES (?, ?, ?, ?, ?)')
     .bind(adminId, action, targetId || null, details, now()).run();
+  // Every decision counts as activity (admins inactive for 30 days are removed automatically).
+  if (adminId) await env.DB.prepare('UPDATE admins SET last_active = ?, warned_at = NULL WHERE user_id = ?').bind(now(), adminId).run();
 }
 
 export async function groupId(env) {

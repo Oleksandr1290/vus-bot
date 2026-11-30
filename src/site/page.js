@@ -6,7 +6,7 @@ import { tt } from './i18n.js';
 import { DOCS } from './docs.js';
 import { CURRENCY, cityLatin, slug } from './data.js';
 
-export const ASSET_VERSION = '12';
+export const ASSET_VERSION = '13';
 
 const catName = (lang, key) => { const c = categoryByKey(key); return c ? (c[lang] || c.ua).replace(/^\S+\s/, '') : key; };
 const subName = (lang, cat, sub) => { const s = subcatByKey(cat, sub); return s ? (s[lang] || s.ua) : ''; };
@@ -32,6 +32,10 @@ export function approxHtml(ad, fx) {
 
 const CAT_LOOK = { job: '#DCEBDF', jobseek: '#E3E8F2', housing: '#F2E6D9', houseseek: '#EFE3D6', services: '#EBE1EF', sell: '#E6EEDF', buy: '#E0EAEC', free: '#F4EBD3', auto: '#DDE3E8', transport: '#E6E2D8', help: '#E4EEE8', other: '#E8EBE6' };
 
+// "VUS team" / "VUS curator · Warsaw" label on ads of the team.
+const teamBadge = (lang, ad) => ad.team == null ? '' :
+  `<span class="team-b">${esc(ad.team ? tt(lang, 'curator_b', { x: ad.team }) : tt(lang, 'team_b'))}</span>`;
+
 export function cardHtml(lang, ad, fx) {
   const tabs = ad.hasContact ? `<div class="tabs">${Array.from({ length: 5 }, () => `<button type="button" aria-label="${tt(lang, 'tab')}">${tt(lang, 'tab_s')}</button>`).join('')}</div>` : '';
   const thumb = ad.photos.length ? `<div class="thumb"><img class="bg" src="${ad.photos[0]}" alt="" aria-hidden="true" loading="lazy"><img class="fg" src="${ad.photos[0]}" alt="" loading="lazy"><small>📷 ${ad.photos.length}</small></div>` : '';
@@ -40,7 +44,7 @@ export function cardHtml(lang, ad, fx) {
     <p class="where"><b>${esc(ad.city)}</b>, ${esc(countryName(lang, ad.country))} · ${esc(kindName(lang, ad))}</p>
     <h4>${ad.h < 24 ? `<span class="new">${tt(lang, 'newb')}</span>` : ''}<a href="/ad/${ad.id}">${esc(ad.title)}</a></h4>
     ${ad.price ? `<p class="price">${esc(ad.price)}${approxHtml(ad, fx)}</p>` : ''}
-    <p class="text">${esc((ad.text.split('\n').find((x) => x.trim()) || '').slice(0, 220))}</p>${tagLinks}
+    <p class="text">${esc((ad.text.split('\n').find((x) => x.trim()) || '').slice(0, 220))}</p>${tagLinks}${ad.team == null ? '' : `<p class="team-line">${teamBadge(lang, ad)}</p>`}
     <div class="meta"><span>${ago(lang, ad.h)} · <span class="views">👁 ${ad.views}</span></span>${ad.star ? `<span class="badge">${tt(lang, 'star')}</span>` : ''}</div>
     ${ad.hasContact ? `<p class="contact" aria-live="polite"></p>` : ''}${tabs}
   </article>`;
@@ -130,7 +134,17 @@ function baseData(env, lang, extra) {
   };
 }
 
-export function homePage(env, { lang, ads, fx, counts, week, popular, preset = null, donate }) {
+// On a city/country landing page: who curates this place (only curators with a public @username).
+function curatorLine(lang, preset, list) {
+  if (!preset || !list.length) return '';
+  const low = (x) => String(x || '').trim().toLowerCase();
+  const here = list.filter((c) => (preset.city && low(c.place) === low(preset.city)) || (!preset.city && preset.country && low(c.place) === low(preset.country)));
+  if (!here.length) return '';
+  const names = here.map((c) => `<a href="https://t.me/${encodeURIComponent(c.username)}" rel="noopener">@${esc(c.username)}</a>`).join(', ');
+  return `<p class="curator-line">🛡 ${tt(lang, 'curator_here', { x: names })}</p>`;
+}
+
+export function homePage(env, { lang, ads, fx, counts, week, popular, preset = null, donate, curators = [] }) {
   const filtered = ads.filter((a) => (!preset || ((preset.cat === 'all' || a.cat === preset.cat) && (!preset.sub || a.sub === preset.sub) && (!preset.country || a.country === preset.country) && (!preset.city || a.city === preset.city))));
   let h1 = tt(lang, 'h1');
   let title = tt(lang, 'title_home');
@@ -146,7 +160,7 @@ export function homePage(env, { lang, ads, fx, counts, week, popular, preset = n
   const body = `<main>
   <section class="wrap hero">
     <div>
-      <h1 ${preset ? 'class="landing-h1"' : 'data-t="h1"'}>${esc(h1)}</h1>
+      <h1 ${preset ? 'class="landing-h1"' : 'data-t="h1"'}>${esc(h1)}</h1>${curatorLine(lang, preset, curators)}
       <p class="lead" data-t="lead">${tt(lang, 'lead')}</p>
       <form class="search" id="search" role="search">
         <label><span data-t="s_what">${tt(lang, 's_what')}</span><input id="q" type="search" autocomplete="off" placeholder="${esc(tt(lang, 's_ph'))}"></label>
@@ -273,7 +287,7 @@ export function adPage(env, { lang, ad, raw, fx, similar, donate }) {
     ${ad.price ? `<p class="detail-price">${esc(ad.price)}${approxHtml(ad, fx)}</p>` : ''}
     <p class="detail-text">${esc(ad.text)}</p>
     ${ad.tags && ad.tags.length ? `<p class="tags">${ad.tags.map((x) => `<a href="/?tag=${encodeURIComponent(x)}">#${esc(x)}</a>`).join('')}</p>` : ''}
-    <div class="detail-meta"><span>${ago(lang, ad.h)}</span><span id="views">👁 ${ad.views}</span>${ad.star ? `<span style="color:var(--ink);font-weight:600">${tt(lang, 'star')}</span>` : ''}</div>
+    <div class="detail-meta"><span>${ago(lang, ad.h)}</span><span id="views">👁 ${ad.views}</span>${ad.star ? `<span style="color:var(--ink);font-weight:600">${tt(lang, 'star')}</span>` : ''}${teamBadge(lang, ad)}</div>
     ${ad.hasContact ? `<div class="reveal"><button class="btn" type="button" id="show-contact" data-t="show">${tt(lang, 'show')}</button><span id="contact-val" hidden></span></div>` : ''}
     <div class="safety"><b data-t="safety_t">${tt(lang, 'safety_t')}</b><ul>${[1, 2, 3, 4].map((i) => `<li data-t="safety${i}">${tt(lang, 'safety' + i)}</li>`).join('')}</ul></div>
     <div class="row-actions"><button class="ghost" type="button" id="share" data-t="share">${tt(lang, 'share')}</button><button class="ghost" type="button" id="report" data-t="report">${tt(lang, 'report')}</button><button class="ghost" type="button" id="own-del-ad" hidden>🗑</button><a class="ghost" id="own-adm-ad" href="/admin?ad=${ad.id}" hidden>🛠</a></div>

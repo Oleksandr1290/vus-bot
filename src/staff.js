@@ -14,6 +14,7 @@ import { onInviteeBanned, revokeOnLeave } from './referral.js';
 import { flagSuspect } from './protect.js';
 import { adNo, refCount, levelOf, ADMIN_REFS_NEEDED, ADMIN_CMDS, OWNER_CMDS, setStaffCommands, syncAdminStatus, logEvent } from './common.js';
 import { showStats, showMembers, memberStatsBlock, onStatsButton } from './stats.js';
+import { appoint, traineeDeny, touchAdmin, onTeamCommand, startPromo, onPromoInput, onPromoButton } from './team.js';
 
 const BOT = (env) => env.BOT_USERNAME || 'vus_ua_bot';
 
@@ -426,7 +427,9 @@ export async function showPanel(env, user) {
     [{ text: `📥 Оголошення (${ads.n})`, callback_data: 'pan:ads' }, { text: `⚠️ Скарги (${reps.n})`, callback_data: 'pan:reports' }],
     [{ text: '🔎 Знайти користувача', callback_data: 'pan:user' }, { text: '📜 Журнал рішень', callback_data: 'pan:log' }],
   ];
+  if (!user.isOwner) rows.push([{ text: '🤝 Пост про мій проєкт', callback_data: 'pan:promo' }]);
   if (user.isOwner) {
+    rows.push([{ text: '👥 Команда', callback_data: 'pan:team' }]);
     rows.push([{ text: '📈 Статистика', callback_data: 'pan:stats' }, { text: '👥 Учасники', callback_data: 'pan:members' }]);
     rows.push([{ text: '⚙️ Налаштування', callback_data: 'pan:settings' }]);
     const apps = await q("SELECT COUNT(*) AS n FROM applications WHERE status = 'pending'");
@@ -470,6 +473,8 @@ const ACTION_UA = {
   warn: '⚠️ попередження', mute: '🔇 мут', ban: '⛔ бан', unban: '✅ розбан', delete_ad: '🗑 видалив оголошення',
   publish_ad: '✅ опублікував', reject_ad: '❌ відхилив', reject_report: '✅ відхилив скаргу', admin_add: '🛡 новий адмін',
   admin_remove: '➖ зняв адміна', post: '📢 новина', setup: '📌 /setup',
+  admin_idle: '💤 знято за неактивність', admin_role: '🎓 роль', curator: '📍 куратор', vote: '🗳 голосування',
+  promo_ok: '🤝 пост адміна опубліковано', promo_no: '🤝 пост адміна відхилено',
   auto_mute: '🔇 автомут за спам', cas_ban: '🛡 бан за базою CAS', ref_block: '🚫 виключено з програми запрошень',
   settings: '⚙️ налаштування', ai_mistake: '↩️ помилка нейромережі', night_close: '🔒 нічний режим', night_open: '🔓 чат відкрито',
   check: '🔍 на перевірку', delete_msg: '🗑 видалив повідомлення',
@@ -579,7 +584,7 @@ async function adminInviteLink(env, uid) {
 
 // Makes a user an admin in the bot: role, commands, invite to the admin channel.
 export async function addAdmin(env, uid, byId) {
-  await env.DB.prepare('INSERT INTO admins (user_id, added_at) VALUES (?, ?) ON CONFLICT(user_id) DO NOTHING').bind(uid, now()).run();
+  await env.DB.prepare('INSERT INTO admins (user_id, added_at, last_active) VALUES (?1, ?2, ?2) ON CONFLICT(user_id) DO NOTHING').bind(uid, now()).run();
   await env.DB.prepare(
     'INSERT INTO admin_cache (user_id, is_admin, checked_at) VALUES (?1, 1, ?2) ON CONFLICT(user_id) DO UPDATE SET is_admin = 1, checked_at = ?2'
   ).bind(uid, now()).run();
@@ -613,18 +618,9 @@ async function decideApplication(env, owner, cq, approve, id) {
   const u = await getUser(env, app.user_id);
   let status;
   if (approve) {
-    const gid = await groupId(env);
-    let note = '';
-    if (gid) {
-      const r = await tg(env, 'promoteChatMember', {
-        chat_id: gid, user_id: app.user_id,
-        can_manage_chat: true, can_delete_messages: true, can_restrict_members: true, can_pin_messages: true,
-        can_invite_users: true, can_manage_topics: true,
-      });
-      if (!r.ok) note = ` (у групі не призначено: ${esc(r.description)} — додайте людину в групу й повторіть /setup або призначте вручну)`;
-    }
-    await addAdmin(env, app.user_id, owner.id);
-    status = `✅ Призначено адміном — ${esc(whoName(owner))}${note}`;
+    // Appointed through the bot as a trainee, so the bot can later change or remove the rights.
+    const note = await appoint(env, app.user_id, owner.id);
+    status = `✅ Призначено адміном (стажер) — ${esc(whoName(owner))}${note}`;
   } else {
     await send(env, app.user_id, t((u && u.lang) || 'ua', 'app_rejected'));
     status = `❌ Відмовлено — ${esc(whoName(owner))}`;
@@ -682,11 +678,23 @@ ${own}
 Бот сам перевіряє підозрілі повідомлення в групі. Явну рекламу видаляє одразу (під карткою тут кнопка «↩️ Це була помилка»), сумнівну присилає сюди як скаргу з кнопками «🗑 Видалити повідомлення» і «✅ Це не реклама». Ваші відповіді «не реклама» бот запам'ятовує як приклади.
 
 <b>Програма запрошень</b>
-Анкету в адміни можна подати лише після ${ADMIN_REFS_NEEDED} зарахованих запрошень. Запрошення рахуються через 3 дні в каналі; якщо запрошеного забанити, він не рахується.
+Анкету в адміни можна подати лише після ${ADMIN_REFS_NEEDED} зарахованих запрошень. Друг зараховується через 7 днів у каналі й групі; якщо запрошеного забанити, він не рахується.
+
+<b>Ролі</b>
+🎓 Стажер (перші 30 днів): перевіряє оголошення, розбирає скарги, попереджає, дає мут до ${MUTE_BAN_THRESHOLD} годин.
+🛡 Модератор: усе те саме, плюс бан, розбан і видалення оголошень.
+📍 Куратор: модератор, відповідальний за своє місто чи країну. Позначка біля імені в групі й на оголошеннях на сайті.
+
+<b>Бонуси команди</b>
+• Значок «Команда ВУС» на ваших оголошеннях на сайті
+• Модератори раз на місяць можуть опублікувати пост про свій проєкт у каналі: /promo
+• Голосування за правила й нові функції тут, у каналі адмінів
 
 <b>Правила для адмінів</b>
 • Кожне рішення записується в журнал (/log)
-• Сумнівний випадок — залиште власнику
+• Своє оголошення не можна схвалити самому: його перевіряє інший адмін
+• 30 днів без жодної активності (рішення в боті або повідомлення в групі) = права знімаються автоматично, попередження приходить на 25-й день
+• Сумнівний випадок залиште власнику
 • Скарги на адмінів бачить лише власник`;
 }
 
@@ -791,6 +799,7 @@ export async function onStaffCommand(env, user, cmd, args) {
     case 'ads': return listPendingAds(env, user);
     case 'reports': return listReports(env, user);
     case 'log': return showLog(env, user);
+    case 'promo': return startPromo(env, user);
     case 'user':
       if (!args) { await setSession(env, user.id, 'adm:user', {}); return send(env, user.id, 'Надішліть @нік або числовий ID користувача:'); }
       return userCard(env, user, args);
@@ -798,7 +807,7 @@ export async function onStaffCommand(env, user, cmd, args) {
       if (!args) return send(env, user.id, 'Формат: /unban @нік або /unban 123456789');
       const u = await findUser(env, args);
       if (!u) return send(env, user.id, 'Користувача не знайдено.');
-      const deny = await canActOn(env, user, u.id);
+      const deny = (await traineeDeny(env, user, 'unban')) || (await canActOn(env, user, u.id));
       if (deny) return send(env, user.id, deny);
       return send(env, user.id, await applyUnban(env, user, u.id));
     }
@@ -809,6 +818,8 @@ export async function onStaffCommand(env, user, cmd, args) {
     case 'members': return showMembers(env, user);
     case 'settings': return showSettings(env, user);
     case 'applications': return listApplications(env, user);
+    case 'team': case 'vote': case 'makeadmin': case 'fire': case 'role': case 'curator':
+      return onTeamCommand(env, user, cmd, args);
     case 'setup': {
       if (!args) return runSetup(env, user);
       // /setup @group or /setup -100123… — bind the group from the private chat.
@@ -838,11 +849,14 @@ export async function onStaffInput(env, user, session, msg) {
   }
 
   if (session.state.startsWith('adm:cfg_') && user.isOwner) return onSettingsInput(env, user, session, msg);
+  if (session.state === 'adm:promo') return onPromoInput(env, user, msg);
 
   if (session.state === 'adm:mute') {
     if (!/^\d{1,6}$/.test(text) || Number(text) < 1) return send(env, user.id, 'Введіть ціле число годин, наприклад 24:');
     const hours = Number(text);
     if (hours > MUTE_BAN_THRESHOLD) {
+      const tdeny = await traineeDeny(env, user, 'ban');
+      if (tdeny) return send(env, user.id, `${tdeny}\nВведіть до ${MUTE_BAN_THRESHOLD} годин:`);
       await setSession(env, user.id, 'adm:mute', { ...data, hours });
       return send(env, user.id, `Мут понад ${MUTE_BAN_THRESHOLD} годин = вічний бан. Підтвердити бан?`, {
         reply_markup: { inline_keyboard: [[
@@ -877,6 +891,7 @@ export async function onStaffButton(env, user, cq, parts) {
       case 'reports': return listReports(env, user);
       case 'log': return showLog(env, user);
       case 'user': await setSession(env, user.id, 'adm:user', {}); return send(env, user.id, 'Надішліть @нік або числовий ID користувача:');
+      case 'promo': return startPromo(env, user);
     }
     if (!user.isOwner) return;
     switch (action) {
@@ -886,11 +901,13 @@ export async function onStaffButton(env, user, cq, parts) {
       case 'apps': return listApplications(env, user);
       case 'post': return onStaffCommand(env, user, 'post', '');
       case 'setup': return runSetup(env, user);
+      case 'team': return onTeamCommand(env, user, 'team', '');
     }
     return;
   }
 
   if (kind === 'cfg') return onSettingsButton(env, user, cq, parts);
+  if (kind === 'prm') return onPromoButton(env, user, cq, parts);
   if (kind === 'ai') return onAiButton(env, user, cq, parts);
 
   if (kind === 'st') {
@@ -909,6 +926,8 @@ export async function onStaffButton(env, user, cq, parts) {
     if (action === 'open') { await answer(env, cq); return openReport(env, user, rid); }
     const rep = await env.DB.prepare('SELECT * FROM reports WHERE id = ?').bind(rid).first();
     if (!rep || rep.status === 'closed') { await removeButtons(env, cq.message); return answer(env, cq, 'Скаргу вже закрито', true); }
+    const tdeny = action === 'ban' || action === 'banall' ? await traineeDeny(env, user, 'ban') : action === 'delad' ? await traineeDeny(env, user, 'delad') : null;
+    if (tdeny) return answer(env, cq, tdeny, true);
     if (rep.target_id) {
       const deny = action === 'rej' || action === 'delad' || action === 'delmsg' ? null : await canActOn(env, user, rep.target_id);
       if (deny) return answer(env, cq, deny, true);
@@ -942,7 +961,7 @@ export async function onStaffButton(env, user, cq, parts) {
 
   if (kind === 'usr') {
     const uid = Number(arg);
-    const deny = await canActOn(env, user, uid);
+    const deny = (action === 'ban' || action === 'unban' ? await traineeDeny(env, user, action) : null) || (await canActOn(env, user, uid));
     if (deny) return answer(env, cq, deny, true);
     await answer(env, cq);
     switch (action) {
@@ -962,6 +981,8 @@ export async function onStaffButton(env, user, cq, parts) {
     await removeButtons(env, cq.message);
     await answer(env, cq);
     if (action === 'banok') {
+      const tdeny = await traineeDeny(env, user, 'ban');
+      if (tdeny) return send(env, user.id, tdeny);
       await clearSession(env, user.id);
       const d = session.data;
       return send(env, user.id, await applyBan(env, user, d.uid, d.reason || 'group', d.rid || null));
@@ -1116,6 +1137,7 @@ async function countActivity(env, msg) {
      ON CONFLICT(user_id, day) DO UPDATE SET ${field} = ${field} + 1`
   ).bind(uid, day).run();
   await up(msg.from.id, 'msgs');
+  await touchAdmin(env, msg.from.id); // a chatting admin counts as active
   const r = msg.reply_to_message;
   if (r && r.from && !r.from.is_bot && r.from.id !== msg.from.id && !r.is_automatic_forward) await up(r.from.id, 'replies');
 }
@@ -1129,6 +1151,8 @@ export async function onAdminChange(env, upd) {
   const was = isAdmStatus(upd.old_chat_member && upd.old_chat_member.status);
   const now_ = isAdmStatus(upd.new_chat_member.status);
   if (was === now_) return;
+  // A fresh promotion in Telegram is an explicit decision: lift the "removed" mark.
+  if (!was && now_) await env.DB.prepare('DELETE FROM admin_out WHERE user_id = ?').bind(u.id).run();
   const user = await upsertUser(env, u, { detect: false });
   await syncAdminStatus(env, user, true);
 }

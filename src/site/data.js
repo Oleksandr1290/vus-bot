@@ -96,6 +96,7 @@ export function publicAd(ad, inviteCount = 0) {
     price: free ? '' : (priceText(ad.price) || ''), ...priceNums(free ? '' : ad.price),
     ts: ad.published_at, h: Math.max(0, Math.floor((now() - ad.published_at) / 3600)),
     star: !!ad.star, boost: inviteCount, views: ad.views || 0,
+    team: ad.team_mark == null ? null : String(ad.team_mark), // '' = команда ВУС, інакше місто/країна куратора
     photos: photos.map((p) => `/img/${encodeURIComponent(p)}`),
     hasContact: (!free && !!ad.contact) || PHONE_IN_TEXT.test(`${ad.title} ${ad.body}`), exp: ad.expires_at,
   };
@@ -104,18 +105,20 @@ export function publicAd(ad, inviteCount = 0) {
 // Active ads shown on the website, newest first; authors with invites get a gentle boost.
 export async function activeAds(env, limit = 500) {
   const { results } = await env.DB.prepare(
-    `SELECT a.*, (SELECT COUNT(*) FROM referrals r WHERE r.inviter_id = a.user_id AND r.track = 'limits' AND r.status = 'counted') AS inv
-     FROM ads a WHERE a.status = 'published' AND a.on_site = 1 AND (a.expires_at IS NULL OR a.expires_at > ?)
-     ORDER BY a.published_at DESC LIMIT ?`
-  ).bind(now(), limit).all();
+    `SELECT a.*, (SELECT COUNT(*) FROM referrals r WHERE r.inviter_id = a.user_id AND r.track = 'limits' AND r.status = 'counted') AS inv,
+       CASE WHEN a.user_id = CAST(?3 AS INTEGER) THEN '' ELSE (SELECT COALESCE(m.curator, '') FROM admins m WHERE m.user_id = a.user_id) END AS team_mark
+     FROM ads a WHERE a.status = 'published' AND a.on_site = 1 AND (a.expires_at IS NULL OR a.expires_at > ?1)
+     ORDER BY a.published_at DESC LIMIT ?2`
+  ).bind(now(), limit, String(env.OWNER_ID || 0)).all();
   return results.map((a) => publicAd(a, a.inv || 0));
 }
 
 export async function oneAd(env, id) {
   const a = await env.DB.prepare(
-    `SELECT a.*, (SELECT COUNT(*) FROM referrals r WHERE r.inviter_id = a.user_id AND r.track = 'limits' AND r.status = 'counted') AS inv
-     FROM ads a WHERE a.id = ?`
-  ).bind(Number(id)).first();
+    `SELECT a.*, (SELECT COUNT(*) FROM referrals r WHERE r.inviter_id = a.user_id AND r.track = 'limits' AND r.status = 'counted') AS inv,
+       CASE WHEN a.user_id = CAST(?2 AS INTEGER) THEN '' ELSE (SELECT COALESCE(m.curator, '') FROM admins m WHERE m.user_id = a.user_id) END AS team_mark
+     FROM ads a WHERE a.id = ?1`
+  ).bind(Number(id), String(env.OWNER_ID || 0)).first();
   return a;
 }
 
