@@ -6,7 +6,7 @@ import { tt } from './i18n.js';
 import { DOCS } from './docs.js';
 import { CURRENCY, cityLatin, slug } from './data.js';
 
-export const ASSET_VERSION = '15';
+export const ASSET_VERSION = '16';
 
 const catName = (lang, key) => { const c = categoryByKey(key); return c ? (c[lang] || c.ua).replace(/^\S+\s/, '') : key; };
 const subName = (lang, cat, sub) => { const s = subcatByKey(cat, sub); return s ? (s[lang] || s.ua) : ''; };

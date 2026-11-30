@@ -116,8 +116,16 @@
   .tabs button{flex:1 1 0;min-width:0;height:84px;white-space:nowrap;border:0;border-right:1.5px dashed #B9C1B5;background:none;cursor:pointer;font:600 11px var(--body);color:var(--graphite);writing-mode:vertical-rl;transform:rotate(180deg);padding:0;transition:transform .45s cubic-bezier(.3,.7,.4,1), opacity .45s}
   .tabs button:last-child{border-right:0}
   .tabs button:hover{color:var(--ink);background:rgba(0,0,0,.03)}
-  .tabs button.torn{transform:rotate(196deg) translate(-10px,-26px);opacity:0;pointer-events:none}
-  @media (prefers-reduced-motion:reduce){.tabs button,.contact.open{transition:none;animation:none}}
+  .tabs button{transition:flex-grow .4s cubic-bezier(.3,.7,.4,1),color .2s}
+  .tabs .tab-open{flex:1 1 0;min-width:0;height:84px;display:flex;align-items:center;justify-content:center;padding:0 12px;border-right:1.5px dashed #B9C1B5;
+    background:rgba(255,255,255,.45);font:600 14px/1.35 var(--body);color:var(--ink);text-align:center;overflow-wrap:anywhere;transition:flex-grow .4s cubic-bezier(.3,.7,.4,1)}
+  .tabs .tab-open:last-child{border-right:0}
+  .tabs .tab-open.grow{flex-grow:6}
+  .tabs .tab-open span{animation:contact-in .35s ease-out}
+  .tabs .tab-open a{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+  .tabs.has-open button{flex-grow:.4;color:transparent;cursor:default}
+  .star .tabs .tab-open{border-color:rgba(27,32,29,.3);background:rgba(255,255,255,.35)}
+  @media (prefers-reduced-motion:reduce){.tabs button,.tabs .tab-open,.tabs .tab-open span,.contact.open{transition:none;animation:none}}
   .empty{background:var(--paper);border-radius:16px;padding:28px;text-align:center}
   .empty p{margin:0 0 14px}
 

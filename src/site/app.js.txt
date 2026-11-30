@@ -440,12 +440,14 @@ document.addEventListener('click', function (e) {
   var t = e.target;
   var tab = t.closest('.tabs button');
   if (tab && tab.closest('.ad')) {
-    var art = tab.closest('.ad'), box = art.querySelector('.contact');
-    // Only the tab that was pressed tears off, like a real paper notice; the rest stay in place.
-    if (tab.classList.contains('torn')) return;
-    tab.classList.add('torn');
-    if (box.classList.contains('open')) return;
-    revealContact(art.getAttribute('data-id'), function (c) { box.innerHTML = esc(tr('contact')) + ': ' + contactLinks(c); box.classList.add('open'); });
+    // The pressed tab opens in place and shows the contact; the other tabs step aside.
+    var art = tab.closest('.ad'), row = tab.parentNode;
+    if (row.querySelector('.tab-open')) return;
+    var cell = document.createElement('div');
+    cell.className = 'tab-open'; cell.setAttribute('aria-live', 'polite'); cell.innerHTML = '<span>…</span>';
+    row.replaceChild(cell, tab); row.classList.add('has-open');
+    requestAnimationFrame(function () { requestAnimationFrame(function () { cell.classList.add('grow'); }); });
+    revealContact(art.getAttribute('data-id'), function (c) { cell.innerHTML = '<span>' + (c ? contactLinks(c) : esc(tr('contact'))) + '</span>'; });
     return;
   }
   if (t.closest('[data-close]')) { t.closest('dialog').close(); return; }
