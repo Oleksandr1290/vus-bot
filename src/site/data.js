@@ -81,8 +81,18 @@ const firstLine = (s) => String(s || '').split('\n').find((x) => x.trim()) || ''
 // Shape of an ad as the website shows it (the contact is never included: it is revealed on request).
 // Phone numbers written in the text are shown masked; the "Показати контакт" button reveals them (with limits).
 const PHONE_IN_TEXT = /\+?\d[\d\s().\-]{7,18}\d/;
+// Telegram contacts in the text: @nick, t.me/nick, telegram.me/nick (ВУС's own @vus_… links stay visible).
+export const TG_IN_TEXT = /(?:https?:\/\/)?(?:t|telegram)\.me\/(?!vus_)([A-Za-z][A-Za-z0-9_]{3,31})\b|(?<![\w@.])@(?!vus_)([A-Za-z][A-Za-z0-9_]{3,31})\b/gi;
+export function tgContacts(s) {
+  const out = [];
+  for (const m of String(s || '').matchAll(TG_IN_TEXT)) out.push('@' + (m[1] || m[2]));
+  return out;
+}
+// Phones and Telegram contacts are hidden in the text and shown only after the "контакт" tab.
 export function maskPhones(s) {
-  return String(s || '').replace(/\+?\d[\d\s().\-]{7,18}\d/g, (m) => (m.replace(/\D/g, '').length >= 9 ? m.slice(0, Math.min(6, m.length - 3)).trimEnd() + ' ••• •••' : m));
+  return String(s || '')
+    .replace(/\+?\d[\d\s().\-]{7,18}\d/g, (m) => (m.replace(/\D/g, '').length >= 9 ? m.slice(0, Math.min(6, m.length - 3)).trimEnd() + ' ••• •••' : m))
+    .replace(TG_IN_TEXT, (m, a, b) => '@' + (a || b).slice(0, 2) + '•••');
 }
 
 export function publicAd(ad, inviteCount = 0) {
@@ -98,7 +108,7 @@ export function publicAd(ad, inviteCount = 0) {
     star: !!ad.star, boost: inviteCount, views: ad.views || 0,
     team: ad.team_mark == null ? null : String(ad.team_mark), // '' = команда ВУС, інакше місто/країна куратора
     photos: photos.map((p) => `/img/${encodeURIComponent(p)}`),
-    hasContact: (!free && !!ad.contact) || PHONE_IN_TEXT.test(`${ad.title} ${ad.body}`), exp: ad.expires_at,
+    hasContact: (!free && !!ad.contact) || PHONE_IN_TEXT.test(`${ad.title} ${ad.body}`) || tgContacts(`${ad.title} ${ad.body}`).length > 0, exp: ad.expires_at,
   };
 }
 

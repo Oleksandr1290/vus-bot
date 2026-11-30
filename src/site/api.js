@@ -11,7 +11,7 @@ import { membership, notifyAlerts, createIdea, donationsOn } from '../community.
 import { createReport } from '../staff.js';
 import { verifyTelegramLogin, makeSessionCookie, clearSessionCookie, sessionUserId, visitorHash } from './auth.js';
 import { wheelOn, sectors, fund, eligibility, spinsInfo, spin, useCoupon, winners, couponsOf, PRIZES } from '../wheel.js';
-import { limitsFor, publicAd, oneAd, countryByName } from './data.js';
+import { limitsFor, publicAd, oneAd, countryByName, tgContacts } from './data.js';
 import { LEVELS } from '../common.js';
 
 const json = (data, status = 200, headers = {}) =>
@@ -74,7 +74,9 @@ async function firstToday(env, key) {
 function revealContact(ad) {
   const parts = [ad.contact || ''];
   for (const m of `${ad.title} ${ad.body}`.matchAll(/\+?\d[\d\s().\-]{7,18}\d/g)) if (m[0].replace(/\D/g, '').length >= 9) parts.push(m[0].trim());
-  return [...new Set(parts.filter(Boolean))].join(' · ');
+  parts.push(...tgContacts(`${ad.title} ${ad.body}`));
+  const seen = new Set();
+  return parts.filter((x) => { const k = String(x).toLowerCase(); if (!x || seen.has(k)) return false; seen.add(k); return true; }).join(' · ');
 }
 
 // Owner/admin login alert, and many accounts from one network in a day → "Підозрілі".

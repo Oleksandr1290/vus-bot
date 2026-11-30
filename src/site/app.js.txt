@@ -148,6 +148,15 @@ function renderHome() {
 function renderAll() { applyT(); renderAuth(); renderHome(); if (D.donate && D.donate.on) [].forEach.call(document.querySelectorAll('[data-thanks]'), function (a) { a.hidden = false; }); }
 
 // ── contact ──
+// Revealed contact as links: @nick → Telegram, phone → call.
+function contactLinks(c) {
+  return String(c || '').split(' · ').map(function (x) {
+    x = x.trim(); var tg = x.match(/^@([A-Za-z][A-Za-z0-9_]{3,31})$/);
+    if (tg) return '<a href="https://t.me/' + tg[1] + '" target="_blank" rel="noopener">' + esc(x) + '</a>';
+    if (/^\+?[\d\s().\-]{9,}$/.test(x)) return '<a href="tel:' + x.replace(/[^\d+]/g, '') + '">' + esc(x) + '</a>';
+    return esc(x);
+  }).join(' · ');
+}
 function revealContact(id, cb) {
   api('/api/ad/' + id + '/contact', { body: {} }).then(function (r) { cb(r && r.ok ? r.contact : (r && r.error === 'too_many' ? tr('too_many_contacts') : '')); });
 }
@@ -433,7 +442,7 @@ document.addEventListener('click', function (e) {
   if (tab && tab.closest('.ad')) {
     var art = tab.closest('.ad'), box = art.querySelector('.contact');
     art.querySelectorAll('.tabs button').forEach(function (b) { b.classList.add('torn'); });
-    revealContact(art.getAttribute('data-id'), function (c) { box.textContent = tr('contact') + ': ' + c; box.classList.add('open'); });
+    revealContact(art.getAttribute('data-id'), function (c) { box.innerHTML = esc(tr('contact')) + ': ' + contactLinks(c); box.classList.add('open'); });
     return;
   }
   if (t.closest('[data-close]')) { t.closest('dialog').close(); return; }
@@ -517,7 +526,7 @@ if (D.page === 'ad' && D.ad) {
     if (seen.indexOf(D.ad.id) < 0) { api('/api/ad/' + D.ad.id + '/view', { body: {} }); seen.push(D.ad.id); localStorage.setItem('vus_viewed', JSON.stringify(seen.slice(-300))); }
   } catch (e) {}
   if ($('show-contact')) $('show-contact').onclick = function () {
-    revealContact(D.ad.id, function (c) { $('show-contact').hidden = true; $('contact-val').hidden = false; $('contact-val').textContent = c; });
+    revealContact(D.ad.id, function (c) { $('show-contact').hidden = true; $('contact-val').hidden = false; $('contact-val').innerHTML = contactLinks(c); });
   };
   if ($('share')) $('share').onclick = function () {
     var url = location.origin + '/ad/' + D.ad.id;
