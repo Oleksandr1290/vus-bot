@@ -21,7 +21,7 @@ const BOT = (env) => env.BOT_USERNAME || 'vus_ua_bot';
 // Reasons as shown to admins (always Ukrainian).
 export const RR_UA = {
   scam: 'Шахрайство', spam: 'Спам / реклама', insult: 'Образи', forbidden: 'Заборонений товар',
-  other: 'Інше', group: 'Скарга з групи (/report)',
+  other: 'Інше', group: 'Скарга з групи (/report)', prepay: '💸 Просить передоплату',
   check: '🔍 На перевірку (/proverka)', ai: '🤖 Підозра нейромережі на рекламу',
 };
 const USER_REASONS = ['scam', 'spam', 'insult', 'forbidden', 'other'];
@@ -49,7 +49,7 @@ async function reportLimitHit(env, user) {
 
 const cancelRow = (lang) => [{ text: t(lang, 'cancel'), callback_data: 'nav:cancel' }];
 
-export async function startReport(env, user, adId = null) {
+export async function startReport(env, user, adId = null, preset = null) {
   const L = user.lang;
   if (await reportLimitHit(env, user)) return send(env, user.id, t(L, 'report_limit'), { reply_markup: menuFor(env, user) });
 
@@ -57,6 +57,7 @@ export async function startReport(env, user, adId = null) {
     const ad = await getAd(env, Number(adId));
     if (!ad || ad.status !== 'published') return send(env, user.id, t(L, 'report_not_found'), { reply_markup: menuFor(env, user) });
     if (ad.user_id === user.id) return send(env, user.id, t(L, 'report_self'), { reply_markup: menuFor(env, user) });
+    if (preset === 'prepay') return askProof(env, user, { adId: ad.id, targetId: ad.user_id, reason: 'prepay' });
     return askReason(env, user, { adId: ad.id, targetId: ad.user_id }, t(L, 'report_ad', { id: ad.id, title: ad.title }));
   }
   await setSession(env, user.id, 'rep:target', {});
@@ -65,8 +66,17 @@ export async function startReport(env, user, adId = null) {
 
 async function askReason(env, user, data, text) {
   await setSession(env, user.id, 'rep:reason', data);
-  const btns = USER_REASONS.map((k) => ({ text: t(user.lang, `rr_${k}`), callback_data: `rep:r:${k}` }));
+  const keys = data.adId ? [...USER_REASONS.slice(0, -1), 'prepay', 'other'] : USER_REASONS;
+  const btns = keys.map((k) => ({ text: t(user.lang, `rr_${k}`), callback_data: `rep:r:${k}` }));
   return send(env, user.id, text, { reply_markup: { inline_keyboard: [...pairs(btns), cancelRow(user.lang)] } });
+}
+
+// "Asks for prepayment": the reporter must attach screenshots of the conversation.
+async function askProof(env, user, data) {
+  await setSession(env, user.id, 'rep:proof', { ...data, photos: [] });
+  return send(env, user.id, t(user.lang, 'report_prepay_ask'), {
+    reply_markup: { inline_keyboard: [[{ text: t(user.lang, 'report_proof_done'), callback_data: 'rep:done' }], cancelRow(user.lang)] },
+  });
 }
 
 const isOurChannel = (env, chat) =>
@@ -121,6 +131,20 @@ export async function onReportInput(env, user, session, msg) {
     const name = target ? whoName(target) : `ID ${r.targetId}`;
     return askReason(env, user, { targetId: r.targetId }, t(L, 'report_user', { name }));
   }
+  if (session.state === 'rep:proof') {
+    const data = session.data;
+    if (msg.photo && msg.photo.length) {
+      if (data.photos.length >= 10) return send(env, user.id, t(L, 'report_proof_max'));
+      data.photos.push(msg.photo[msg.photo.length - 1].file_id);
+    }
+    const text = (msg.text || msg.caption || '').trim();
+    if (text) data.note = [data.note, text].filter(Boolean).join(' / ').slice(0, 300);
+    if (!msg.photo && !text) return send(env, user.id, t(L, 'report_prepay_ask'));
+    await setSession(env, user.id, 'rep:proof', data);
+    return send(env, user.id, t(L, 'report_proof_got', { n: data.photos.length }), {
+      reply_markup: { inline_keyboard: [[{ text: t(L, 'report_proof_done'), callback_data: 'rep:done' }], cancelRow(L)] },
+    });
+  }
   if (session.state === 'rep:note') {
     const text = (msg.text || '').trim();
     if (!text) return send(env, user.id, t(L, 'err_text'));
@@ -134,11 +158,23 @@ export async function onReportInput(env, user, session, msg) {
 export async function onReportButton(env, user, cq, parts) {
   const L = user.lang;
   const session = await getSession(env, user.id);
+  if (parts[1] === 'done' && session.state === 'rep:proof') {
+    const data = session.data;
+    if (!data.photos.length) return answer(env, cq, t(L, 'report_proof_need'), true);
+    await removeButtons(env, cq.message);
+    await answer(env, cq);
+    await clearSession(env, user.id);
+    const { photos, ...rest } = data;
+    const rid = await createReport(env, user, { ...rest, photos });
+    await sendProofs(env, rid, photos);
+    return send(env, user.id, t(L, 'report_sent'), { reply_markup: menuFor(env, user) });
+  }
   if (parts[1] !== 'r' || session.state !== 'rep:reason') return answer(env, cq, t(L, 'stale'));
   await removeButtons(env, cq.message);
   await answer(env, cq);
-  const reason = USER_REASONS.includes(parts[2]) ? parts[2] : 'other';
+  const reason = [...USER_REASONS, 'prepay'].includes(parts[2]) ? parts[2] : 'other';
   const data = { ...session.data, reason };
+  if (reason === 'prepay' && data.adId) return askProof(env, user, data);
   if (reason === 'other') {
     await setSession(env, user.id, 'rep:note', data);
     return send(env, user.id, t(L, 'report_other_text'), { reply_markup: { inline_keyboard: [cancelRow(L)] } });
@@ -148,9 +184,17 @@ export async function onReportButton(env, user, cq, parts) {
   return send(env, user.id, t(L, 'report_sent'), { reply_markup: menuFor(env, user) });
 }
 
+// Screenshots go to the admins right under the report card.
+async function sendProofs(env, rid, photos) {
+  const rep = await env.DB.prepare('SELECT card_chat, card_msg_id FROM reports WHERE id = ?').bind(rid).first();
+  if (!rep || !rep.card_chat || !photos.length) return;
+  const media = photos.slice(0, 10).map((p, i) => ({ type: 'photo', media: p, ...(i === 0 ? { caption: `📎 Докази до скарги #${rid}` } : {}) }));
+  await tg(env, 'sendMediaGroup', { chat_id: rep.card_chat, media, reply_parameters: { message_id: rep.card_msg_id, allow_sending_without_reply: true } });
+}
+
 // ───────────────────────────── reports: storage and cards ─────────────────────────────
 
-export async function createReport(env, reporter, { targetId, adId = null, reason, note = null, msgLink = null, msgChat = null, msgId = null, msgText = null }) {
+export async function createReport(env, reporter, { targetId, adId = null, reason, note = null, msgLink = null, msgChat = null, msgId = null, msgText = null, photos = null }) {
   await env.DB.prepare('INSERT INTO report_events (reporter_id, created_at) VALUES (?, ?)').bind(reporter.id, now()).run();
 
   const open = await env.DB.prepare(
@@ -173,9 +217,9 @@ export async function createReport(env, reporter, { targetId, adId = null, reaso
   }
 
   const res = await env.DB.prepare(
-    `INSERT INTO reports (target_id, ad_id, reason, note, msg_link, msg_chat, msg_id, msg_text, reporters, anon, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO reports (target_id, ad_id, reason, note, msg_link, msg_chat, msg_id, msg_text, reporters, anon, created_at, photos) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).bind(targetId ?? null, adId ?? null, reason, note, msgLink, msgChat == null ? null : String(msgChat), msgId, msgText,
-    JSON.stringify(reporter.id ? [reporter.id] : []), reporter.id || reason === 'ai' || reason === 'check' ? 0 : 1, now()).run();
+    JSON.stringify(reporter.id ? [reporter.id] : []), reporter.id || reason === 'ai' || reason === 'check' ? 0 : 1, now(), photos && photos.length ? JSON.stringify(photos) : null).run();
   const id = res.meta.last_row_id;
 
   // A report about an admin goes only to the owner.
@@ -230,6 +274,8 @@ async function reportCard(env, rep, statusOverride = null) {
   s += `На кого: ${rep.target_id ? userLabel(target, rep.target_id) : 'невідомо'}\n`;
   s += `Причина: ${RR_UA[rep.reason] || esc(rep.reason)}\n`;
   if (rep.note) s += `Коментар: ${esc(rep.note)}\n`;
+  if (rep.photos) s += `📎 Скриншотів: ${JSON.parse(rep.photos).length} (нижче)\n`;
+  if (rep.reason === 'prepay' && ad) s += `Автор указав «без передоплати»: ${ad.no_prepay ? 'так' : 'ні'}\n`;
   if (rep.msg_link) s += `Повідомлення: <a href="${rep.msg_link}">відкрити</a>${rep.msg_id ? '' : ' (уже видалено)'}\n`;
   if (rep.msg_text) s += `Текст: <i>${esc(rep.msg_text.slice(0, 500))}</i>\n`;
   s += `Скарги: ${people}${reporters.length ? ' · Від: ' + esc(reporters.join(', ')) : ''}\n`;
@@ -260,6 +306,8 @@ export async function closeReport(env, rid, decKey, line, staff) {
   await env.DB.prepare("UPDATE reports SET status = 'closed', decision = ?, decided_by = ?, closed_at = ? WHERE id = ?")
     .bind(decision, staff.id, now(), rid).run();
   await refreshReportCard(env, rid);
+  // An upheld report closes the way to the "Перевірений автор" badge for good.
+  if (decKey !== 'reject' && rep.target_id) await env.DB.prepare('UPDATE users SET verify_block = 1 WHERE id = ?').bind(rep.target_id).run();
   // A report rejected as groundless is a quiet strike for each reporter (3 in 30 days → mark in cards + "Підозрілі").
   if (decKey === 'reject') {
     for (const id of JSON.parse(rep.reporters || '[]')) {
@@ -646,6 +694,7 @@ const GROUP_RULES = (env) => `📌 <b>Правила ВУС</b>
 3. Заборонено: спам, шахрайство, наркотики, зброя, порнографія, пропаганда ворога.
 4. Не пиши учасникам в особисті з рекламою чи «вигідними пропозиціями».
 5. Пиши в тему — для кожного питання є свій розділ.
+6. ВУС не публікує оголошення з передоплатою. Продавець просить передоплату? Натисни «⚠️ Поскаржитися» під оголошенням і додай скриншоти переписки.
 
 Помітив порушника? Дай відповідь на його повідомлення командою /report
 

@@ -58,6 +58,9 @@ async function windowCounts(env, from, to) {
     rejected: await ev('ad_rejected'),
     expired: await ev('ad_expired'),
     extended: await ev('ad_extended'),
+    soldVus: await one("SELECT COUNT(*) AS n FROM ads WHERE sold_via = 'vus' AND sold_at >= ? AND sold_at < ?", from, to),
+    soldOther: await one("SELECT COUNT(*) AS n FROM ads WHERE sold_via = 'other' AND sold_at >= ? AND sold_at < ?", from, to),
+    soldNone: await one("SELECT COUNT(*) AS n FROM ads WHERE sold_via = 'none' AND sold_at >= ? AND sold_at < ?", from, to),
     delAuthor: await ev('ad_deleted_author'),
     delMod: await one("SELECT COUNT(*) AS n FROM admin_log WHERE action = 'delete_ad' AND created_at >= ? AND created_at < ?", from, to),
     newUsers: await one('SELECT COUNT(*) AS n FROM users WHERE created_at >= ? AND created_at < ?', from, to),
@@ -154,6 +157,7 @@ async function statsText(env, period) {
   if (cities.length) L.push('📍 Міста: ' + cities.map((r) => `${esc(r.city)} ${r.n}`).join(', '));
   L.push(`⌛ Термін минув: ${c.expired}${d('expired')}`);
   L.push(`🔄 Продовжено: ${c.extended}${d('extended')}`);
+  L.push(`🤝 Продано / знайшли: через ВУС ${c.soldVus}${d('soldVus')} · на іншому сервісі ${c.soldOther} · неактуально ${c.soldNone}`);
   L.push(`🗑 Видалили автори: ${c.delAuthor} · за скаргами: ${c.delMod}`);
 
   L.push('<b>👥 Люди</b>');

@@ -150,6 +150,7 @@ async function onPrivateMessage(msg, env) {
     if (payload === 'idea') return askIdea(env, user);
     if (payload === 'donate') return showDonate(env, user);
     if (payload.startsWith('report_')) return startReport(env, user, payload.slice(7));
+    if (payload.startsWith('prepay_')) return startReport(env, user, payload.slice(7), 'prepay');
     if (payload.startsWith('rep_') && user.isStaff) return openReport(env, user, payload.slice(4));
     return showMenu(env, user, 'welcome');
   }
@@ -251,8 +252,8 @@ async function onMenu(env, user, key) {
 
 // ───────────────────────────── ad form ─────────────────────────────
 
-const FORM_STEPS = ['mode', 'country', 'city', 'cat', 'subcat', 'title', 'body', 'price', 'photos', 'contact', 'site', 'preview'];
-const FREE_STEPS = ['mode', 'country', 'city', 'cat', 'subcat', 'free', 'site', 'preview'];
+const FORM_STEPS = ['mode', 'country', 'city', 'cat', 'subcat', 'title', 'body', 'price', 'photos', 'contact', 'site', 'prepay', 'preview'];
+const FREE_STEPS = ['mode', 'country', 'city', 'cat', 'subcat', 'free', 'site', 'prepay', 'preview'];
 
 function stepsFor(data) {
   if (data.mode === 'free') return FREE_STEPS;
@@ -387,6 +388,8 @@ async function promptStep(env, user, step, data) {
         { text: t(L, 'site_yes'), callback_data: 'ad:site:1' },
         { text: t(L, 'site_no'), callback_data: 'ad:site:0' },
       ]]));
+    case 'prepay':
+      return send(env, user.id, t(L, 'ask_prepay'), kb([[{ text: t(L, 'prepay_ok'), callback_data: 'ad:pp:1' }]]));
     case 'preview': {
       await send(env, user.id, t(L, 'preview_title'));
       await sendPost(env, user.id, draftToAd(user, data), null);
@@ -411,6 +414,7 @@ function draftToAd(user, d) {
     contact: free ? '' : composeContact(user, d),
     on_site: d.onSite ? 1 : 0,
     tags: d.tags || '',
+    no_prepay: d.noPrepay ? 1 : 0,
   };
 }
 
@@ -533,7 +537,7 @@ async function onFreeInput(env, user, session, msg) {
   return goStep(env, user, 'tags', s.data);
 }
 
-const BUTTON_STATE = { m: 'mode', c: 'country', ci: 'city', cat: 'cat', sc: 'subcat', pr: 'price', ph: 'photos', ct: 'contact', fr: 'free', tg: 'tags', site: 'site', sub: 'preview', redo: 'preview' };
+const BUTTON_STATE = { m: 'mode', c: 'country', ci: 'city', cat: 'cat', sc: 'subcat', pr: 'price', ph: 'photos', ct: 'contact', fr: 'free', tg: 'tags', site: 'site', pp: 'prepay', sub: 'preview', redo: 'preview' };
 
 async function onAdButton(env, user, cq, parts) {
   const L = user.lang;
@@ -601,13 +605,15 @@ async function onAdButton(env, user, cq, parts) {
       return goStep(env, user, 'tags', data);
     case 'fr': return goStep(env, user, 'tags', data);
     case 'tg': data.tags = ''; return goStep(env, user, 'site', data);
-    case 'site': data.onSite = parts[2] === '1'; return goStep(env, user, 'preview', data);
+    case 'site': data.onSite = parts[2] === '1'; return goStep(env, user, 'prepay', data);
+    case 'pp': data.noPrepay = true; return goStep(env, user, 'preview', data);
     case 'redo': return goStep(env, user, 'mode', {});
     case 'sub': return submitAd(env, user, data);
   }
 }
 
 async function submitAd(env, user, data) {
+  if (!data.noPrepay) return goStep(env, user, 'prepay', data); // the pledge is required
   if (!(await requireMembership(env, user))) return clearSession(env, user.id);
   const limit = await checkLimits(env, user);
   if (limit) {
@@ -622,8 +628,8 @@ async function submitAd(env, user, data) {
     return send(env, user.id, t(user.lang, cl.code === 'limit_day' ? 'limit_contact_day' : 'limit_contact_active', { n: cl.n }), { reply_markup: menuFor(env, user) });
   }
   const res = await env.DB.prepare(
-    `INSERT INTO ads (user_id, kind, country, city, category, subcat, title, body, price, photos, contact, on_site, tags, status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
+    `INSERT INTO ads (user_id, kind, country, city, category, subcat, title, body, price, photos, contact, on_site, tags, no_prepay, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'pending', ?)`
   ).bind(user.id, d.kind, d.country, d.city, d.category, d.subcat || 'other', d.title, d.body, d.price, d.photos, d.contact, d.on_site, d.tags || null, now()).run();
   const id = res.meta.last_row_id;
   await clearSession(env, user.id);
@@ -739,7 +745,21 @@ function myAdButtons(L, ad, canBump = false) {
   if (ad.status === 'published') row.push({ text: t(L, 'extend'), callback_data: `my:ext:${ad.id}` });
   if (ad.status === 'published' && canBump) row.push({ text: t(L, 'bump_btn'), callback_data: `my:up:${ad.id}` });
   if (ad.status === 'published' || ad.status === 'pending') row.push({ text: t(L, 'delete'), callback_data: `my:del:${ad.id}` });
-  return { inline_keyboard: row.length ? [row] : [] };
+  const rows = row.length ? [row] : [];
+  if (ad.status === 'published' || (ad.status === 'expired' && !ad.sold_via)) rows.push([{ text: t(L, 'sold_btn'), callback_data: `my:sold:${ad.id}` }]);
+  return { inline_keyboard: rows };
+}
+
+// "Sold / not relevant": off the website, the channel post stays. The answer feeds the weekly stats.
+const soldKeyboard = (L, id) => ({ inline_keyboard: [
+  [{ text: t(L, 'sold_vus'), callback_data: `my:sv:${id}:vus` }],
+  [{ text: t(L, 'sold_other'), callback_data: `my:sv:${id}:other` }],
+  [{ text: t(L, 'sold_none'), callback_data: `my:sv:${id}:none` }],
+] });
+
+export async function markSold(env, ad, via) {
+  await env.DB.prepare("UPDATE ads SET status = 'sold', sold_via = ?, sold_at = ? WHERE id = ?").bind(via, now(), ad.id).run();
+  await logEvent(env, 'ad_sold_' + via, ad.user_id, ad.id);
 }
 
 async function showMyAds(env, user) {
@@ -760,6 +780,17 @@ async function onMyButton(env, user, cq, parts) {
   const msg = cq.message;
 
   switch (parts[1]) {
+    case 'sold':
+      await tg(env, 'editMessageReplyMarkup', { chat_id: msg.chat.id, message_id: msg.message_id, reply_markup: soldKeyboard(L, ad.id) });
+      return answer(env, cq, t(L, 'sold_ask'));
+    case 'sv': {
+      if (!['published', 'expired'].includes(ad.status) || ad.sold_via) return answer(env, cq, t(L, 'stale'));
+      const via = ['vus', 'other', 'none'].includes(parts[3]) ? parts[3] : 'none';
+      await markSold(env, ad, via);
+      await removeButtons(env, msg);
+      await answer(env, cq);
+      return send(env, user.id, t(L, via === 'vus' ? 'sold_done_vus' : 'sold_done', { id: ad.id }));
+    }
     case 'ext': {
       if (ad.status !== 'published') return answer(env, cq, t(L, 'stale'));
       const lv = await levelOf(env, user.id);
@@ -923,7 +954,10 @@ async function runCron(env) {
     await env.DB.prepare("UPDATE ads SET status = 'expired' WHERE id = ?").bind(ad.id).run();
     await logEvent(env, 'ad_expired', ad.user_id, ad.id);
     const u = await getUser(env, ad.user_id);
-    if (u) await send(env, u.id, t(u.lang, 'expired_user', { id: ad.id, title: ad.title }));
+    if (u) {
+      await send(env, u.id, t(u.lang, 'expired_user', { id: ad.id, title: ad.title }));
+      await send(env, u.id, t(u.lang, 'expired_ask'), { reply_markup: soldKeyboard(u.lang, ad.id) });
+    }
   }
 
   await cronGuard(env);

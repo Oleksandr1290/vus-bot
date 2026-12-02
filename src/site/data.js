@@ -1,6 +1,6 @@
 // Data helpers for the website: active ads, counters, exchange rates, ordering.
 
-import { tg, now, DAY, getSetting, setSetting, groupId, levelOf } from '../common.js';
+import { tg, now, DAY, getSetting, setSetting, groupId, levelOf, ensurePubIds } from '../common.js';
 import { COUNTRIES, CATEGORIES, categoryByKey, priceText, subcatsOf, subcatByKey } from '../data.js';
 
 // Country → currency for the "≈ in local money" hint (rates from the National Bank of Ukraine).
@@ -109,25 +109,36 @@ export function publicAd(ad, inviteCount = 0) {
     team: ad.team_mark == null ? null : String(ad.team_mark), // '' = команда ВУС, інакше місто/країна куратора
     photos: photos.map((p) => `/img/${encodeURIComponent(p)}`),
     hasContact: (!free && !!ad.contact) || PHONE_IN_TEXT.test(`${ad.title} ${ad.body}`) || tgContacts(`${ad.title} ${ad.body}`).length > 0, exp: ad.expires_at,
+    // Author: public id + first name only (no @username, no Telegram id).
+    au: ad.au_pid ? { id: ad.au_pid, name: String(ad.au_name || '').slice(0, 40) } : null,
+    ver: !!ad.au_ver, noPrepay: !!ad.no_prepay,
+    zero: !free && (ad.price === 'free' || ad.price === 's:0' || ad.category === 'free'),
   };
 }
 
 // Active ads shown on the website, newest first; authors with invites get a gentle boost.
-export async function activeAds(env, limit = 500) {
+export async function activeAds(env, limit = 500, authorPid = null) {
+  await ensurePubIds(env);
   const { results } = await env.DB.prepare(
     `SELECT a.*, (SELECT COUNT(*) FROM referrals r WHERE r.inviter_id = a.user_id AND r.track = 'limits' AND r.status = 'counted') AS inv,
-       CASE WHEN a.user_id = CAST(?3 AS INTEGER) THEN '' ELSE (SELECT COALESCE(m.curator, '') FROM admins m WHERE m.user_id = a.user_id) END AS team_mark
-     FROM ads a WHERE a.status = 'published' AND a.on_site = 1 AND (a.expires_at IS NULL OR a.expires_at > ?1)
+       CASE WHEN a.user_id = CAST(?3 AS INTEGER) THEN '' ELSE (SELECT COALESCE(m.curator, '') FROM admins m WHERE m.user_id = a.user_id) END AS team_mark,
+       u.pub_id AS au_pid, u.first_name AS au_name,
+       CASE WHEN COALESCE(u.verify_block, 0) = 0 AND (SELECT COUNT(*) FROM ads x WHERE x.user_id = a.user_id AND x.published_at IS NOT NULL) >= 10 THEN 1 ELSE 0 END AS au_ver
+     FROM ads a LEFT JOIN users u ON u.id = a.user_id WHERE a.status = 'published' AND a.on_site = 1 AND (a.expires_at IS NULL OR a.expires_at > ?1)
+       AND (?4 IS NULL OR u.pub_id = ?4)
      ORDER BY a.published_at DESC LIMIT ?2`
-  ).bind(now(), limit, String(env.OWNER_ID || 0)).all();
+  ).bind(now(), limit, String(env.OWNER_ID || 0), authorPid).all();
   return results.map((a) => publicAd(a, a.inv || 0));
 }
 
 export async function oneAd(env, id) {
+  await ensurePubIds(env);
   const a = await env.DB.prepare(
     `SELECT a.*, (SELECT COUNT(*) FROM referrals r WHERE r.inviter_id = a.user_id AND r.track = 'limits' AND r.status = 'counted') AS inv,
-       CASE WHEN a.user_id = CAST(?2 AS INTEGER) THEN '' ELSE (SELECT COALESCE(m.curator, '') FROM admins m WHERE m.user_id = a.user_id) END AS team_mark
-     FROM ads a WHERE a.id = ?1`
+       CASE WHEN a.user_id = CAST(?2 AS INTEGER) THEN '' ELSE (SELECT COALESCE(m.curator, '') FROM admins m WHERE m.user_id = a.user_id) END AS team_mark,
+       u.pub_id AS au_pid, u.first_name AS au_name,
+       CASE WHEN COALESCE(u.verify_block, 0) = 0 AND (SELECT COUNT(*) FROM ads x WHERE x.user_id = a.user_id AND x.published_at IS NOT NULL) >= 10 THEN 1 ELSE 0 END AS au_ver
+     FROM ads a LEFT JOIN users u ON u.id = a.user_id WHERE a.id = ?1`
   ).bind(Number(id), String(env.OWNER_ID || 0)).first();
   return a;
 }
@@ -186,3 +197,13 @@ export async function limitsFor(env, user) {
 }
 
 export { COUNTRIES, CATEGORIES };
+
+// Author page: public profile (name, photo, since) — never the username or Telegram id.
+export async function authorByPid(env, pid) {
+  if (!/^[0-9a-f]{10}$/.test(String(pid || ''))) return null;
+  const u = await env.DB.prepare('SELECT id, first_name, photo_url, photo_at, created_at, verify_block FROM users WHERE pub_id = ?').bind(pid).first();
+  if (!u) return null;
+  const c = await env.DB.prepare('SELECT COUNT(*) AS n FROM ads WHERE user_id = ? AND published_at IS NOT NULL').bind(u.id).first();
+  return { pid, name: String(u.first_name || '').slice(0, 40), photo: u.photo_url || null, since: u.created_at, ver: !u.verify_block && c.n >= 10, total: c.n,
+    _u: { id: u.id, photo_url: u.photo_url, photo_at: u.photo_at } };
+}

@@ -31,7 +31,7 @@ export async function currentUser(env, request) {
 
 // Profile photo: taken from Telegram through the bot (served by the site at /img/<file_id>),
 // with the photo link from the login widget as a fallback. Rechecked at most once a day.
-async function refreshPhoto(env, u, loginUrl, force = false) {
+export async function refreshPhoto(env, u, loginUrl, force = false) {
   if (!force && u.photo_at && now() - u.photo_at < 86400) return u.photo_url || null;
   let photo = null;
   try {
@@ -126,6 +126,7 @@ async function submitFromSite(env, request, u) {
   if (!country || !cat || !city) return fail('fields');
   const sub = subcatByKey(cat.key, f('subcat'));
   if (!sub) return fail('subcat');
+  if (f('noprepay') !== '1') return fail('prepay'); // ВУС не публікує оголошення з передоплатою
 
   const replaceId = Number(f('replace')) || null;
   const old = replaceId ? await getAd(env, replaceId) : null;
@@ -184,8 +185,8 @@ async function submitFromSite(env, request, u) {
   if (old && !photos.length) photos.push(...JSON.parse(old.photos || '[]'));
 
   const res = await env.DB.prepare(
-    `INSERT INTO ads (user_id, kind, country, city, category, subcat, title, body, price, photos, contact, on_site, tags, status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
+    `INSERT INTO ads (user_id, kind, country, city, category, subcat, title, body, price, photos, contact, on_site, tags, no_prepay, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'pending', ?)`
   ).bind(u.id, mode, country.ua, city, cat.key, sub.key, title, body, price, JSON.stringify(photos), contact, f('site') === '0' ? 0 : 1,
     normTags(f('tags')).join(',') || null, now()).run();
   const id = res.meta.last_row_id;
@@ -338,10 +339,19 @@ export async function handleApi(env, request, path) {
   if (path === '/api/ads' && method === 'POST') return submitFromSite(env, request, u);
   if (path === '/api/my') return myData(env, u);
 
-  m = path.match(/^\/api\/my\/(\d+)\/(extend|delete)$/);
+  m = path.match(/^\/api\/my\/(\d+)\/(extend|delete|sold)$/);
   if (m && method === 'POST') {
     const ad = await getAd(env, Number(m[1]));
     if (!ad || ad.user_id !== u.id) return fail('not_found', 404);
+    if (m[2] === 'sold') {
+      // Off the website, the channel post stays; the answer goes into the weekly stats.
+      if (!['published', 'expired'].includes(ad.status) || ad.sold_via) return fail('state');
+      const b = await body();
+      const via = ['vus', 'other', 'none'].includes(b.via) ? b.via : 'none';
+      await env.DB.prepare("UPDATE ads SET status = 'sold', sold_via = ?, sold_at = ? WHERE id = ?").bind(via, now(), ad.id).run();
+      await logEvent(env, 'ad_sold_' + via, u.id, ad.id);
+      return json({ ok: true, via });
+    }
     if (m[2] === 'extend') {
       if (ad.status !== 'published') return fail('state');
       const lim = await limitsFor(env, u);

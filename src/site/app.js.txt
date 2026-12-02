@@ -65,7 +65,7 @@ function card(ad) {
     '<h4>' + (ad.h < 24 ? '<span class="new">' + tr('newb') + '</span>' : '') + '<a href="/ad/' + ad.id + '">' + esc(ad.title) + '</a></h4>' +
     (ad.price ? '<p class="price">' + esc(ad.price) + approx(ad) + '</p>' : '') +
     '<p class="text">' + esc(line) + '</p>' + tags +
-    (ad.team == null ? '' : '<p class="team-line"><span class="team-b">' + esc(ad.team ? tr('curator_b', { x: ad.team }) : tr('team_b')) + '</span></p>') +
+    badgesLine(ad) +
     '<div class="meta"><span>' + ago(ad.h) + ' · <span class="views">👁 ' + ad.views + '</span></span>' + (ad.star ? '<span class="badge">' + tr('star') + '</span>' : '') + '</div>' +
     (ad.hasContact ? '<p class="contact" aria-live="polite"></p>' : '') + tabs + '</article>';
 }
@@ -73,7 +73,7 @@ function card(ad) {
 function filtered() {
   var q = state.q.trim().toLowerCase();
   var list = (D.ads || []).filter(function (a) {
-    return (state.cat === 'all' || a.cat === state.cat) && (!state.sub || a.sub === state.sub) && (state.country === 'all' || a.country === state.country) &&
+    return (state.cat === 'all' || a.cat === state.cat || (state.cat === 'free' && a.zero)) && (!state.sub || a.sub === state.sub) && (state.country === 'all' || a.country === state.country) &&
       (!state.city || a.city === state.city) && (!state.tag || (a.tags || []).some(function (x) { return x.toLowerCase() === state.tag.toLowerCase(); })) &&
       (!q || (a.title + ' ' + a.text + ' ' + a.city + ' ' + subName(a.cat, a.sub) + ' ' + (a.tags || []).join(' ').replace(/_/g, ' ')).toLowerCase().indexOf(q) >= 0);
   });
@@ -103,11 +103,13 @@ function renderAuth() {
 
 function renderHome() {
   if (D.page !== 'home') return;
-  var ads = D.ads || [];
+  var all = D.ads || [];
+  // Category numbers count only the chosen country/city (so a city page shows its own numbers).
+  var ads = all.filter(function (a) { return (state.country === 'all' || a.country === state.country) && (!state.city || a.city === state.city); });
   var cats = '<button type="button" class="cat cat-all" data-catalog>☰ ' + tr('catalog') + '</button>' +
     '<button type="button" class="cat" data-cat="all" aria-pressed="' + (state.cat === 'all') + '">' + tr('all') + '<em>' + ads.length + '</em></button>';
   D.cats.forEach(function (c) {
-    var n = ads.filter(function (a) { return a.cat === c.key; }).length;
+    var n = ads.filter(function (a) { return a.cat === c.key || (c.key === 'free' && a.zero); }).length;
     cats += '<button type="button" class="cat' + (n ? '' : ' is-empty') + '" data-cat="' + c.key + '" aria-pressed="' + (state.cat === c.key) + '">' + esc(catName(c.key)) + '<em>' + n + '</em></button>';
   });
   $('cats').innerHTML = cats;
@@ -122,8 +124,8 @@ function renderHome() {
       }).join('');
   }
   var counts = {};
-  ads.forEach(function (a) { counts[a.country] = (counts[a.country] || 0) + 1; });
-  var list = [['all', ads.length]].concat(Object.keys(counts).map(function (k) { return [k, counts[k]]; }).sort(function (a, b) { return b[1] - a[1]; }));
+  all.forEach(function (a) { counts[a.country] = (counts[a.country] || 0) + 1; });
+  var list = [['all', all.length]].concat(Object.keys(counts).map(function (k) { return [k, counts[k]]; }).sort(function (a, b) { return b[1] - a[1]; }));
   $('countries').innerHTML = list.map(function (x) {
     return '<li><button type="button" data-country="' + esc(x[0]) + '" aria-pressed="' + (state.country === x[0]) + '">' + (x[0] === 'all' ? tr('all_countries') : esc(countryName(x[0]))) + '<em>' + x[1] + '</em></button></li>';
   }).join('');
@@ -148,6 +150,12 @@ function renderHome() {
 function renderAll() { applyT(); renderAuth(); renderHome(); if (D.donate && D.donate.on) [].forEach.call(document.querySelectorAll('[data-thanks]'), function (a) { a.hidden = false; }); }
 
 // ── contact ──
+// Verified author, team/curator, no prepayment: one line under the text.
+function badgesLine(ad) {
+  var h = (ad.ver ? '<span class="ver-b">' + tr('verified') + '</span>' : '') +
+    (ad.team == null ? '' : '<span class="team-b">' + esc(ad.team ? tr('curator_b', { x: ad.team }) : tr('team_b')) + '</span>');
+  return h ? '<p class="team-line">' + h + '</p>' : '';
+}
 // Revealed contact as links: @nick → Telegram, phone → call.
 function contactLinks(c) {
   return String(c || '').split(' · ').map(function (x) {
@@ -269,6 +277,7 @@ function drawPost() {
       '<label class="full">' + tr('f_tags') + '<input type="text" name="tags" maxlength="300" placeholder="' + tr('f_tags_ph') + '" value="' + esc(e && e.raw.tags ? e.raw.tags.split(',').map(function (x) { return x.replace(/_/g, ' '); }).join(', ') : '') + '"></label>' +
       '<label class="full">' + tr('f_photos') + '<input type="file" name="photos" id="f-photos" accept="image/*" multiple style="display:none"><span class="drop" id="f-drop">📷 ' + tr('f_drop') + '</span><span class="hint">' + tr('f_photos_hint') + '</span><span class="previews" id="f-prev"></span></label>' +
       '<label class="full tick"><input type="checkbox" name="site" value="1" checked> ' + tr('f_site') + '</label>' +
+      '<label class="full tick prepay"><input type="checkbox" name="noprepay" value="1" id="f-noprepay"' + (e ? ' checked' : '') + '> <span><b>' + tr('f_noprepay') + '</b><br><small>' + tr('f_noprepay_hint') + '</small></span></label>' +
       '</form><p id="f-err" class="sub" style="color:#B3261E;margin:14px 0 0" hidden></p>' +
       '<div class="actions"><span></span><button class="btn" type="button" id="send">' + tr('send') + '</button></div>';
   } else {
@@ -301,6 +310,8 @@ function submitPost() {
   fd.set('tg', state.contacts.tg ? '1' : '0');
   fd.set('site', form.querySelector('[name=site]').checked ? '1' : '0');
   if (state.edit) fd.set('replace', state.edit.id);
+  if (!$('f-noprepay').checked) { err.textContent = tr('f_noprepay_need'); err.hidden = false; $('f-noprepay').focus(); return; }
+  fd.set('noprepay', '1');
   if (!state.psub) { err.textContent = tr('f_sub_need'); err.hidden = false; $('f-sub').classList.add('bad'); $('f-sub').focus(); return; }
   fd.set('subcat', state.psub);
   var text = (fd.get('text') || '').trim();
@@ -316,6 +327,7 @@ function submitPost() {
     if (e === 'membership') { state.member = r.member; state.step = 1; drawPost(); return; }
     if (e === 'auth') { state.me = null; state.step = 0; renderAuth(); drawPost(); return; }
     if (e === 'subcat') { err.textContent = tr('f_sub_need'); err.hidden = false; return; }
+    if (e === 'prepay') { err.textContent = tr('f_noprepay_need'); err.hidden = false; return; }
     err.textContent = e === 'phone' ? tr('err_phone') : e === 'photo_big' ? tr('err_big') : e === 'limit_day' ? tr('limit_none', { n: Math.max(1, Math.ceil(((r.nextAt || 0) * 1000 - Date.now()) / 3600000)) })
       : e === 'limit_active' ? tr('limit_active', { n: r.active })
       : e === 'limit_contact_day' ? tr('limit_contact_day', { n: r.n }) : e === 'limit_contact_active' ? tr('limit_contact_active', { n: r.n }) : e === 'text' || e === 'contact' || e === 'fields' ? tr('f_need') : tr('err');
@@ -329,14 +341,17 @@ function statusBadge(a) {
   if (a.status === 'published') return '<span class="status s-pub">' + tr('s_pub', { n: a.daysLeft }) + '</span>';
   if (a.status === 'pending') return '<span class="status s-mod">' + tr('s_mod') + '</span>';
   if (a.status === 'rejected') return '<span class="status s-rej">' + tr('s_rej') + '</span>';
+  if (a.status === 'sold') return '<span class="status s-sold">' + tr('s_sold') + '</span>';
   return '<span class="status s-exp">' + tr('s_exp') + '</span>';
 }
 function myActions(a) {
   var b = function (act, label) { return '<button class="ghost" type="button" data-my="' + act + ':' + a.id + '">' + label + '</button>'; };
-  if (a.status === 'published') return '<a class="ghost" href="/ad/' + a.id + '">' + tr('a_open') + '</a>' + b('ext', tr('a_ext')) + b('edit', tr('a_edit')) + b('del', tr('a_del'));
+  if (state.soldAsk === a.id) return '<span class="sold-q">' + tr('sold_q') + '</span>' + b('sv-vus', tr('sold_vus')) + b('sv-other', tr('sold_other')) + b('sv-none', tr('sold_none'));
+  if (a.status === 'published') return '<a class="ghost" href="/ad/' + a.id + '">' + tr('a_open') + '</a>' + b('ext', tr('a_ext')) + b('edit', tr('a_edit')) + b('sold', tr('a_sold')) + b('del', tr('a_del'));
+  if (a.status === 'sold') return '';
   if (a.status === 'pending') return b('del', tr('a_del'));
   if (a.status === 'rejected') return b('edit', tr('a_edit')) + b('del', tr('a_del'));
-  return b('edit', tr('a_again')) + b('del', tr('a_del'));
+  return b('edit', tr('a_again')) + (a.status === 'expired' ? b('sold', tr('a_sold')) : '') + b('del', tr('a_del'));
 }
 function openCab() {
   if (!state.me) { openPost(); return; }
@@ -377,7 +392,7 @@ function openCab() {
 
 // ── report / idea / thanks ──
 function openReport(id) {
-  var reasons = ['scam', 'spam', 'forbidden', 'other'];
+  var reasons = ['scam', 'prepay', 'spam', 'forbidden', 'other'];
   $('report-sheet').innerHTML = closeBtn() + '<h2>' + tr('report_t') + '</h2><div class="radio">' + reasons.map(function (r, i) {
     return '<label><input type="radio" name="rr" value="' + r + '"' + (i === 0 ? ' checked' : '') + '> ' + tr('r_' + r) + '</label>';
   }).join('') + '</div><div class="f"><label class="full">' + tr('r_note') + '<textarea id="r-note" style="min-height:80px"></textarea></label></div>' +
@@ -385,6 +400,12 @@ function openReport(id) {
   openDlg('dlg-report');
   $('r-send').onclick = function () {
     var reason = (document.querySelector('[name=rr]:checked') || {}).value;
+    // Prepayment needs screenshots: they are sent in the bot, which opens right on this ad.
+    if (reason === 'prepay') {
+      $('report-sheet').innerHTML = closeBtn() + '<h2>' + tr('r_prepay') + '</h2><p class="sub">' + tr('r_prepay_p') + '</p>' +
+        '<div class="actions"><span></span><a class="btn" href="https://t.me/' + D.bot + '?start=prepay_' + id + '" target="_blank" rel="noopener">' + tr('r_prepay_btn') + '</a></div>';
+      return;
+    }
     api('/api/ad/' + id + '/report', { body: { reason: reason, note: $('r-note').value } }).then(function (r) {
       if (r && r.error === 'login_more') { $('report-sheet').innerHTML = closeBtn() + '<p class="sub">' + tr('report_login') + '</p>'; return; }
       $('report-sheet').innerHTML = closeBtn() + '<div class="done"><div class="big">✓</div><h2>' + tr('report_done') + '</h2></div>';
@@ -463,6 +484,11 @@ document.addEventListener('click', function (e) {
     if (p[0] === 'del') { if (!confirm(tr('del_q'))) return; api('/api/my/' + id + '/delete', { body: {} }).then(function () { toast(tr('deleted')); openCab(); }); }
     else if (p[0] === 'ext') api('/api/my/' + id + '/extend', { body: {} }).then(function (r) { if (r && r.ok) toast(tr('extended', { n: r.days })); openCab(); });
     else if (p[0] === 'edit' && ad) { refreshMe().then(function () { openPost(ad); }); }
+    else if (p[0] === 'sold') { state.soldAsk = id; openCab.draw && openCab.draw(); }
+    else if (p[0].indexOf('sv-') === 0) {
+      var via = p[0].slice(3); state.soldAsk = null;
+      api('/api/my/' + id + '/sold', { body: { via: via } }).then(function (r) { if (r && r.ok) toast(tr(via === 'vus' ? 'sold_done_vus' : 'sold_done')); openCab(); });
+    }
     return;
   }
   var ao = t.closest('[data-alertoff]');
@@ -501,6 +527,11 @@ document.addEventListener('click', function (e) {
   }
   var sb = t.closest('[data-sub]');
   if (sb) { state.sub = sb.getAttribute('data-sub') || null; renderHome(); return; }
+  var qk = t.closest('[data-quick]');
+  if (qk && D.page === 'home') {
+    e.preventDefault(); state.cat = qk.getAttribute('data-quick'); state.sub = null; renderHome();
+    $('feed-title').scrollIntoView({ behavior: 'smooth' }); return;
+  }
   var c = t.closest('[data-cat]');
   if (c) { state.cat = c.getAttribute('data-cat'); state.sub = null; renderHome(); return; }
   var cn = t.closest('[data-country]');

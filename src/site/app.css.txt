@@ -450,3 +450,27 @@
   .wheel-banner small{color:rgba(255,255,255,.75);font-size:15px;line-height:1.4}
   .wheel-banner .btn{background:#F2C94C;color:#1B201D;border-color:#F2C94C;white-space:nowrap}
   @media (max-width:719px){ .wheel-banner{flex-wrap:wrap;padding:18px} .wheel-banner .btn{width:100%;justify-content:center} }
+
+  /* update 27: quick buttons, badges, author page, sold, prepay */
+  .quick{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+  .quick a{font:600 14px var(--body);color:var(--ink);background:rgba(255,255,255,.7);border:1.5px solid rgba(27,32,29,.12);border-radius:999px;padding:8px 14px;text-decoration:none;transition:background .2s,border-color .2s}
+  .quick a:hover{background:#fff;border-color:var(--ink)}
+  .cat.is-empty:not([aria-pressed=true]),.sub.is-empty:not([aria-pressed=true]){display:none}
+  .team-line{display:flex;flex-wrap:wrap;gap:6px}
+  .ver-b{font-size:12px;font-weight:600;color:#1B6B3A;background:rgba(27,107,58,.1);border-radius:999px;padding:2px 8px;white-space:nowrap}
+  .np-b{font-size:12px;font-weight:600;color:var(--ink);background:rgba(27,32,29,.06);border-radius:999px;padding:2px 8px;white-space:nowrap}
+  .author-link{display:flex;align-items:center;gap:12px;margin:14px 0 4px;padding:12px 14px;border:1.5px solid rgba(27,32,29,.12);border-radius:14px;color:var(--ink);text-decoration:none}
+  .author-link:hover{border-color:var(--ink)}
+  .author-link .av{width:40px;height:40px;border-radius:50%;background:var(--ink);color:#fff;display:grid;place-items:center;font-weight:700;flex:none}
+  .author-link small{display:block;color:var(--graphite);font-size:12px}
+  .author-link em{margin-left:auto;font-style:normal;font-size:13px;color:var(--graphite)}
+  .author-head{display:flex;align-items:center;gap:18px;margin:8px 0 22px}
+  .author-av{width:84px;height:84px;border-radius:50%;overflow:hidden;background:var(--ink);color:#fff;display:grid;place-items:center;font:700 34px var(--body);flex:none}
+  .author-av img{width:100%;height:100%;object-fit:cover}
+  .author-since{margin:6px 0 0;color:var(--graphite);font-size:15px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .author-h2{font-size:18px;margin:0 0 14px}
+  .author-h2 em{font-style:normal;color:var(--graphite);font-weight:500;margin-left:6px}
+  .s-sold{background:rgba(27,107,58,.12);color:#1B6B3A}
+  .sold-q{font-size:14px;font-weight:600;width:100%}
+  .tick.prepay{align-items:flex-start;background:rgba(255,216,74,.18);border-radius:12px;padding:10px 12px}
+  .tick.prepay small{color:var(--graphite);font-weight:400}

@@ -190,6 +190,13 @@ export async function ensureSchema(env) {
     'ALTER TABLE admins ADD COLUMN warned_at INTEGER']) {
     try { await env.DB.prepare(q).run(); } catch (e) { /* already there */ }
   }
+  // Update 27: prepayment pledge, "sold" answers, author pages, verified authors, report proofs.
+  for (const q of ['ALTER TABLE ads ADD COLUMN no_prepay INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE ads ADD COLUMN sold_via TEXT',
+    'ALTER TABLE ads ADD COLUMN sold_at INTEGER', 'ALTER TABLE users ADD COLUMN pub_id TEXT',
+    'ALTER TABLE users ADD COLUMN verify_block INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE reports ADD COLUMN photos TEXT']) {
+    try { await env.DB.prepare(q).run(); } catch (e) { /* already there */ }
+  }
+  try { await env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_pub ON users(pub_id)').run(); } catch (e) { /* ok */ }
   if (!(await getSetting(env, 'team_v1'))) {
     await env.DB.prepare("UPDATE admins SET role = 'mod', last_active = ? WHERE role IS NULL").bind(now()).run();
     await setSetting(env, 'team_v1', String(now()));
@@ -430,7 +437,7 @@ export function buildPost(ad, env) {
   const bot = env.BOT_USERNAME || 'vus_ua_bot';
   const userTags = tagsLine(ad);
   const footer = (userTags ? `🏷 ${esc(userTags)}\n\n` : '') + (ad.id ? `🔢 Оголошення #${padNo(ad.id)}\n` : '') +
-    (ad.star ? '⭐ Активний учасник ВУС\n' : '') + `\n➕ Подати своє оголошення безкоштовно: @${bot}`;
+    (ad.star ? '⭐ Активний учасник ВУС\n' : '') + (ad.no_prepay ? '✅ Без передоплати\n' : '') + `\n➕ Подати своє оголошення безкоштовно: @${bot}`;
 
   // Ready-made text from the author.
   if (ad.kind === 'free') return `${tags}\n\n${esc(ad.body)}\n\n${footer}`;
@@ -642,4 +649,18 @@ export async function sendAdminCard(env, ad, author, chatId = env.ADMIN_CHAT_ID)
   if (r.ok && String(chatId) === String(env.ADMIN_CHAT_ID)) {
     await env.DB.prepare('UPDATE ads SET admin_msg_id = ? WHERE id = ?').bind(r.result.message_id, ad.id).run();
   }
+}
+
+// ───────────────────────────── verified authors ─────────────────────────────
+// "Перевірений автор": at least 10 published ads and never a single upheld report.
+export const VERIFIED_ADS = 10;
+export async function isVerified(env, uid) {
+  const u = await env.DB.prepare('SELECT verify_block FROM users WHERE id = ?').bind(uid).first();
+  if (!u || u.verify_block) return false;
+  const c = await env.DB.prepare('SELECT COUNT(*) AS n FROM ads WHERE user_id = ? AND published_at IS NOT NULL').bind(uid).first();
+  return c.n >= VERIFIED_ADS;
+}
+// Public id for author pages (does not reveal the Telegram id).
+export async function ensurePubIds(env) {
+  await env.DB.prepare("UPDATE users SET pub_id = lower(hex(randomblob(5))) WHERE pub_id IS NULL AND id IN (SELECT DISTINCT user_id FROM ads WHERE published_at IS NOT NULL)").run();
 }
