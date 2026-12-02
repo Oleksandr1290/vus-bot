@@ -12,7 +12,8 @@ import { createReport } from '../staff.js';
 import { verifyTelegramLogin, makeSessionCookie, clearSessionCookie, sessionUserId, visitorHash } from './auth.js';
 import { wheelOn, sectors, fund, eligibility, spinsInfo, spin, useCoupon, winners, couponsOf, PRIZES } from '../wheel.js';
 import { limitsFor, publicAd, oneAd, countryByName, tgContacts } from './data.js';
-import { LEVELS } from '../common.js';
+import { LEVELS, BUMP_GAP, nextBumpAt, bumpAd } from '../common.js';
+import { placeAd } from '../geo.js';
 
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
@@ -191,6 +192,13 @@ async function submitFromSite(env, request, u) {
     normTags(f('tags')).join(',') || null, now()).run();
   const id = res.meta.last_row_id;
   await logEvent(env, 'site_ad', u.id, id);
+  // Map only with the author's consent; exact place not found → city only.
+  let mapNote = null;
+  const mapMode = f('site') === '0' ? null : f('map');
+  if (mapMode === 'city' || mapMode === 'exact') {
+    const g = await placeAd(env, id, { country: country.ua, city, mode: mapMode, addr: f('mapaddr').slice(0, 120) });
+    if (g.fellBack) mapNote = g.mode ? 'fallback' : 'none';
+  }
 
   if (old) {
     if (old.status === 'published') await removeFromChannel(env, old);
@@ -204,16 +212,16 @@ async function submitFromSite(env, request, u) {
     if (r.ok) {
       await notifyAlerts(env, ad, r.ids);
       await send(env, u.id, t(L, 'published_user', { id, link: postLink(env, r.ids[0]) }));
-      return json({ ok: true, id, published: true });
+      return json({ ok: true, id, published: true, mapNote });
     }
   }
   await sendAdminCard(env, ad, u);
   await send(env, u.id, t(L, 'submitted', { id }));
-  return json({ ok: true, id, published: false });
+  return json({ ok: true, id, published: false, mapNote });
 }
 
 async function myData(env, u) {
-  const { results } = await env.DB.prepare("SELECT * FROM ads WHERE user_id = ? AND status != 'deleted' ORDER BY id DESC LIMIT 30").bind(u.id).all();
+  const { results } = await env.DB.prepare("SELECT a.*, (SELECT MAX(b.created_at) FROM bumps b WHERE b.ad_id = a.id) AS last_bump FROM ads a WHERE a.user_id = ? AND a.status != 'deleted' ORDER BY a.id DESC LIMIT 30").bind(u.id).all();
   const lim = await limitsFor(env, u);
   const next = LEVELS.slice(2).find((l) => l.need > lim.lv.n);
   const link = await env.DB.prepare("SELECT invite_link FROM ref_links WHERE user_id = ? AND track = 'limits'").bind(u.id).first();
@@ -222,8 +230,8 @@ async function myData(env, u) {
     ok: true,
     ads: results.map((a) => ({
       ...publicAd({ ...a, published_at: a.published_at || a.created_at }), status: a.status, reason: a.reject_reason || null,
-      clicks: a.contact_clicks || 0, contact: a.contact, daysLeft: a.expires_at ? Math.max(0, Math.ceil((a.expires_at - now()) / DAY)) : null,
-      raw: { title: a.title, body: a.body, price: a.price, kind: a.kind, tags: a.tags || '', subcat: a.subcat || 'other' },
+      clicks: a.contact_clicks || 0, contact: a.contact, bumpAt: a.last_bump ? a.last_bump + BUMP_GAP : 0, daysLeft: a.expires_at ? Math.max(0, Math.ceil((a.expires_at - now()) / DAY)) : null,
+      raw: { title: a.title, body: a.body, price: a.price, kind: a.kind, tags: a.tags || '', subcat: a.subcat || 'other', map: a.map_mode || '', mapaddr: a.map_addr || '' },
     })),
     level: { n: lim.lv.n, perDay: lim.perDay, active: lim.active, days: lim.lv.days, star: lim.lv.star, priority: lim.lv.priority, bump: lim.lv.bump,
       next: next ? { need: next.need, level: next.level } : null },
@@ -339,10 +347,17 @@ export async function handleApi(env, request, path) {
   if (path === '/api/ads' && method === 'POST') return submitFromSite(env, request, u);
   if (path === '/api/my') return myData(env, u);
 
-  m = path.match(/^\/api\/my\/(\d+)\/(extend|delete|sold)$/);
+  m = path.match(/^\/api\/my\/(\d+)\/(extend|delete|sold|bump)$/);
   if (m && method === 'POST') {
     const ad = await getAd(env, Number(m[1]));
     if (!ad || ad.user_id !== u.id) return fail('not_found', 404);
+    if (m[2] === 'bump') {
+      if (ad.status !== 'published') return fail('state');
+      const next = await nextBumpAt(env, ad.id);
+      if (next > now()) return json({ ok: false, error: 'wait', at: next });
+      const r = await bumpAd(env, ad);
+      return r.ok ? json({ ok: true }) : fail(r.error || 'publish');
+    }
     if (m[2] === 'sold') {
       // Off the website, the channel post stays; the answer goes into the weekly stats.
       if (!['published', 'expired'].includes(ad.status) || ad.sold_via) return fail('state');

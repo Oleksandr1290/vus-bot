@@ -4,7 +4,7 @@ import { tg, getSetting, logEvent } from '../common.js';
 import { donationsOn } from '../community.js';
 import { handleApi, currentUser, refreshPhoto } from './api.js';
 import { activeAds, oneAd, publicAd, fxRates, memberCounts, weekCounts, popularCombos, subCombos, parseLanding, authorByPid } from './data.js';
-import { homePage, adPage, docPage, sitemap, adminPage, wheelPage, authorPage, ASSET_VERSION } from './page.js';
+import { homePage, adPage, docPage, sitemap, adminPage, wheelPage, authorPage, mapPage, ASSET_VERSION } from './page.js';
 import { SITE_T } from './i18n.js';
 import { curators } from '../team.js';
 import APP_CSS from './app.css.txt';
@@ -88,6 +88,7 @@ export async function handleSite(request, env, ctx) {
     return new Response(sitemap(env, ads, popularCombos(ads, 200).concat(subCombos(ads))), { headers: { 'content-type': 'application/xml; charset=utf-8' } });
   }
   if (path === '/rules' || path === '/privacy') return html(docPage(env, { lang, kind: path.slice(1), donate }));
+  if (path === '/map') return html(mapPage(env, { lang, ads: await activeAds(env), donate }));
   const am = path.match(/^\/author\/([0-9a-f]{10})$/);
   if (am) {
     const author = await authorByPid(env, am[1]);

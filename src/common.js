@@ -193,10 +193,12 @@ export async function ensureSchema(env) {
   // Update 27: prepayment pledge, "sold" answers, author pages, verified authors, report proofs.
   for (const q of ['ALTER TABLE ads ADD COLUMN no_prepay INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE ads ADD COLUMN sold_via TEXT',
     'ALTER TABLE ads ADD COLUMN sold_at INTEGER', 'ALTER TABLE users ADD COLUMN pub_id TEXT',
-    'ALTER TABLE users ADD COLUMN verify_block INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE reports ADD COLUMN photos TEXT']) {
+    'ALTER TABLE users ADD COLUMN verify_block INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE reports ADD COLUMN photos TEXT',
+    'ALTER TABLE ads ADD COLUMN map_mode TEXT', 'ALTER TABLE ads ADD COLUMN map_addr TEXT', 'ALTER TABLE ads ADD COLUMN lat REAL', 'ALTER TABLE ads ADD COLUMN lon REAL']) {
     try { await env.DB.prepare(q).run(); } catch (e) { /* already there */ }
   }
   try { await env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_pub ON users(pub_id)').run(); } catch (e) { /* ok */ }
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS geo_cache (q TEXT PRIMARY KEY, lat REAL, lon REAL, at INTEGER NOT NULL)').run();
   if (!(await getSetting(env, 'team_v1'))) {
     await env.DB.prepare("UPDATE admins SET role = 'mod', last_active = ? WHERE role IS NULL").bind(now()).run();
     await setSetting(env, 'team_v1', String(now()));
@@ -663,4 +665,21 @@ export async function isVerified(env, uid) {
 // Public id for author pages (does not reveal the Telegram id).
 export async function ensurePubIds(env) {
   await env.DB.prepare("UPDATE users SET pub_id = lower(hex(randomblob(5))) WHERE pub_id IS NULL AND id IN (SELECT DISTINCT user_id FROM ads WHERE published_at IS NOT NULL)").run();
+}
+
+// ───────────────────────────── free bump (every 7 days per ad) ─────────────────────────────
+export const BUMP_GAP = 7 * DAY;
+export async function nextBumpAt(env, adId) {
+  const last = await env.DB.prepare('SELECT MAX(created_at) AS ts FROM bumps WHERE ad_id = ?').bind(adId).first();
+  return last && last.ts ? last.ts + BUMP_GAP : 0;
+}
+// Re-posts the ad in the channel (the old post is removed, so no duplicates) and moves it to the top of the site.
+export async function bumpAd(env, ad, { free = true } = {}) {
+  if (free && (await nextBumpAt(env, ad.id)) > now()) return { ok: false, error: 'wait' };
+  await removeFromChannel(env, ad);
+  const r = await sendPost(env, env.CHANNEL_ID, ad, channelKeyboard(env, ad.id));
+  if (!r.ids.length) return { ok: false, error: r.error || 'publish' };
+  await env.DB.prepare('UPDATE ads SET channel_msg_ids = ?, channel_kind = ?, published_at = ? WHERE id = ?').bind(JSON.stringify(r.ids), r.kind, now(), ad.id).run();
+  if (free) await env.DB.prepare('INSERT INTO bumps (ad_id, user_id, created_at) VALUES (?, ?, ?)').bind(ad.id, ad.user_id, now()).run();
+  return { ok: true, ids: r.ids };
 }

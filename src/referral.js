@@ -46,7 +46,6 @@ function perksText(L, lv) {
   const p = [];
   if (lv.star) p.push(t(L, 'ref_x_star'));
   if (lv.priority) p.push(t(L, 'ref_x_prio'));
-  if (lv.bump) p.push(t(L, 'ref_x_bump'));
   return p.length ? '\n' + p.join('\n') : '';
 }
 

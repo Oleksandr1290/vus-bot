@@ -5,6 +5,7 @@
 import {
   tg, now, DAY, esc, send, getUser, getAd, getCfg, getSetting, setSetting, logEvent, logAction, kyivDate, adNo,
   removeFromChannel, sendPost, channelKeyboard, refreshChannelPost, levelOf, groupId, whoName,
+  bumpAd,
 } from './common.js';
 import { membership } from './community.js';
 import { flagSuspect } from './protect.js';
@@ -256,10 +257,8 @@ export async function useCoupon(env, user, couponId, adId) {
   }
   let msg;
   if (c.kind === 'bump') {
-    await removeFromChannel(env, ad);
-    const r = await sendPost(env, env.CHANNEL_ID, ad, channelKeyboard(env, ad.id));
-    if (!r.ids.length) return { ok: false, error: 'publish' };
-    await env.DB.prepare('UPDATE ads SET channel_msg_ids = ?, channel_kind = ?, published_at = ? WHERE id = ?').bind(JSON.stringify(r.ids), r.kind, now(), ad.id).run();
+    const r = await bumpAd(env, ad, { free: false }); // a prize: out of turn, does not use the weekly free bump
+    if (!r.ok) return { ok: false, error: 'publish' };
     msg = `Оголошення #${adNo(ad.id)} піднято нагору в каналі й на сайті.`;
   } else if (c.kind === 'extend') {
     await env.DB.prepare('UPDATE ads SET expires_at = MAX(COALESCE(expires_at, ?), ?) + ?, reminded = 0 WHERE id = ?').bind(now(), now(), 30 * DAY, ad.id).run();

@@ -22,6 +22,7 @@ import { isSiteRequest, handleSite } from './site/server.js';
 import { contactKeys, contactLimit, afterSubmit, cronSuspectDigest, cronHideMembersHint } from './protect.js';
 import { onWheelButton, cronWheel, wheelOn } from './wheel.js';
 import { cronTeam } from './team.js';
+import { placeAd } from './geo.js';
 import {
   requireMembership, askIdea, onIdeaText, onIdeaButton, onIdeaReplyInput, askDeleteData, onDeleteDataButton,
   showDonate, onDonateButton, onPreCheckout, onPayment, cronDonations, donationsOn,
@@ -29,7 +30,7 @@ import {
 } from './community.js';
 import { onJoinRequest, onCaptchaButton, cronGuard } from './guard.js';
 import { showInvite, onRefButton, onChannelMember, cronReferral } from './referral.js';
-import { levelOf } from './common.js';
+import { levelOf, nextBumpAt, bumpAd } from './common.js';
 
 // ───────────────────────────── entry points ─────────────────────────────
 
@@ -252,8 +253,8 @@ async function onMenu(env, user, key) {
 
 // ───────────────────────────── ad form ─────────────────────────────
 
-const FORM_STEPS = ['mode', 'country', 'city', 'cat', 'subcat', 'title', 'body', 'price', 'photos', 'contact', 'site', 'prepay', 'preview'];
-const FREE_STEPS = ['mode', 'country', 'city', 'cat', 'subcat', 'free', 'site', 'prepay', 'preview'];
+const FORM_STEPS = ['mode', 'country', 'city', 'cat', 'subcat', 'title', 'body', 'price', 'photos', 'contact', 'site', 'map', 'prepay', 'preview'];
+const FREE_STEPS = ['mode', 'country', 'city', 'cat', 'subcat', 'free', 'site', 'map', 'prepay', 'preview'];
 
 function stepsFor(data) {
   if (data.mode === 'free') return FREE_STEPS;
@@ -268,6 +269,8 @@ function nextStep(step, data) {
 
 function prevStep(step, data) {
   if (step === 'country_text') return 'country';
+  if (step === 'mapaddr') return 'map';
+  if (step === 'prepay') return data.onSite ? 'map' : 'site'; // the map question is only for ads on the website
   if (step === 'city') return data.countryCode === 'XX' ? 'country_text' : 'country';
   const list = stepsFor(data);
   const i = list.indexOf(step);
@@ -388,12 +391,21 @@ async function promptStep(env, user, step, data) {
         { text: t(L, 'site_yes'), callback_data: 'ad:site:1' },
         { text: t(L, 'site_no'), callback_data: 'ad:site:0' },
       ]]));
+    case 'map':
+      return send(env, user.id, t(L, 'ask_map'), kb([
+        [{ text: t(L, 'map_city'), callback_data: 'ad:mp:city' }],
+        [{ text: t(L, 'map_exact'), callback_data: 'ad:mp:exact' }],
+        [{ text: t(L, 'map_no'), callback_data: 'ad:mp:no' }],
+      ]));
+    case 'mapaddr':
+      return send(env, user.id, t(L, 'ask_mapaddr'), kb([]));
     case 'prepay':
       return send(env, user.id, t(L, 'ask_prepay'), kb([[{ text: t(L, 'prepay_ok'), callback_data: 'ad:pp:1' }]]));
     case 'preview': {
       await send(env, user.id, t(L, 'preview_title'));
       await sendPost(env, user.id, draftToAd(user, data), null);
-      return send(env, user.id, '👆', kb([[
+      const mapLine = data.onSite && data.mapMode ? '\n' + (data.mapMode === 'exact' ? t(L, 'pv_map_exact', { a: data.mapAddr || '' }) : t(L, 'pv_map_city')) : '';
+      return send(env, user.id, '👆' + mapLine, kb([[
         { text: t(L, 'submit'), callback_data: 'ad:sub' },
         { text: t(L, 'redo'), callback_data: 'ad:redo' },
       ]]));
@@ -440,6 +452,7 @@ async function onAdInput(env, user, session, msg) {
       data.countryCode = 'XX';
       return needText(2, 40, 'country', 'city');
     case 'city': return needText(2, 40, 'city', 'cat');
+    case 'mapaddr': return needText(3, 120, 'mapAddr', 'prepay', { noLinks: true });
     case 'title': return needText(3, 80, 'title', 'body', { noLinks: true });
     case 'body': return needText(10, 800, 'body', nextStep('body', data), { noLinks: true });
     case 'price': {
@@ -537,7 +550,7 @@ async function onFreeInput(env, user, session, msg) {
   return goStep(env, user, 'tags', s.data);
 }
 
-const BUTTON_STATE = { m: 'mode', c: 'country', ci: 'city', cat: 'cat', sc: 'subcat', pr: 'price', ph: 'photos', ct: 'contact', fr: 'free', tg: 'tags', site: 'site', pp: 'prepay', sub: 'preview', redo: 'preview' };
+const BUTTON_STATE = { m: 'mode', c: 'country', ci: 'city', cat: 'cat', sc: 'subcat', pr: 'price', ph: 'photos', ct: 'contact', fr: 'free', tg: 'tags', site: 'site', mp: 'map', pp: 'prepay', sub: 'preview', redo: 'preview' };
 
 async function onAdButton(env, user, cq, parts) {
   const L = user.lang;
@@ -605,7 +618,11 @@ async function onAdButton(env, user, cq, parts) {
       return goStep(env, user, 'tags', data);
     case 'fr': return goStep(env, user, 'tags', data);
     case 'tg': data.tags = ''; return goStep(env, user, 'site', data);
-    case 'site': data.onSite = parts[2] === '1'; return goStep(env, user, 'prepay', data);
+    case 'site': data.onSite = parts[2] === '1'; if (!data.onSite) data.mapMode = null; return goStep(env, user, data.onSite ? 'map' : 'prepay', data);
+    case 'mp':
+      data.mapMode = parts[2] === 'city' || parts[2] === 'exact' ? parts[2] : null;
+      if (data.mapMode !== 'exact') data.mapAddr = null;
+      return goStep(env, user, data.mapMode === 'exact' ? 'mapaddr' : 'prepay', data);
     case 'pp': data.noPrepay = true; return goStep(env, user, 'preview', data);
     case 'redo': return goStep(env, user, 'mode', {});
     case 'sub': return submitAd(env, user, data);
@@ -633,6 +650,10 @@ async function submitAd(env, user, data) {
   ).bind(user.id, d.kind, d.country, d.city, d.category, d.subcat || 'other', d.title, d.body, d.price, d.photos, d.contact, d.on_site, d.tags || null, now()).run();
   const id = res.meta.last_row_id;
   await clearSession(env, user.id);
+  if (data.onSite && data.mapMode) {
+    const g = await placeAd(env, id, { country: d.country, city: d.city, mode: data.mapMode, addr: data.mapAddr });
+    if (g.fellBack) await send(env, user.id, t(user.lang, g.mode ? 'map_fallback' : 'map_none'));
+  }
   const ad = await afterSubmit(env, await getAd(env, id));
 
   // Оголошення власника публікуються одразу, без модерації.
@@ -743,7 +764,7 @@ function myAdText(L, ad) {
 function myAdButtons(L, ad, canBump = false) {
   const row = [];
   if (ad.status === 'published') row.push({ text: t(L, 'extend'), callback_data: `my:ext:${ad.id}` });
-  if (ad.status === 'published' && canBump) row.push({ text: t(L, 'bump_btn'), callback_data: `my:up:${ad.id}` });
+  if (ad.status === 'published') row.push({ text: t(L, 'bump_btn'), callback_data: `my:up:${ad.id}` }); // free for everyone, once in 7 days
   if (ad.status === 'published' || ad.status === 'pending') row.push({ text: t(L, 'delete'), callback_data: `my:del:${ad.id}` });
   const rows = row.length ? [row] : [];
   if (ad.status === 'published' || (ad.status === 'expired' && !ad.sold_via)) rows.push([{ text: t(L, 'sold_btn'), callback_data: `my:sold:${ad.id}` }]);
@@ -815,16 +836,11 @@ async function onMyButton(env, user, cq, parts) {
       return answer(env, cq);
     }
     case 'up': {
-      const lv = await levelOf(env, user.id);
-      if (ad.status !== 'published' || !lv.bump) return answer(env, cq, t(L, 'stale'));
-      const last = await env.DB.prepare('SELECT MAX(created_at) AS ts FROM bumps WHERE user_id = ?').bind(user.id).first();
-      if (last && last.ts && last.ts > now() - 7 * DAY) return answer(env, cq, t(L, 'bump_wait', { d: fmtDate(last.ts + 7 * DAY) }), true);
-      await removeFromChannel(env, ad);
-      ad.star = 1;
-      const r = await sendPost(env, env.CHANNEL_ID, ad, channelKeyboard(env, ad.id));
-      if (!r.ids.length) return answer(env, cq, r.error || 'error', true);
-      await env.DB.prepare('UPDATE ads SET channel_msg_ids = ?, channel_kind = ?, star = 1 WHERE id = ?').bind(JSON.stringify(r.ids), r.kind, ad.id).run();
-      await env.DB.prepare('INSERT INTO bumps (ad_id, user_id, created_at) VALUES (?, ?, ?)').bind(ad.id, user.id, now()).run();
+      if (ad.status !== 'published') return answer(env, cq, t(L, 'stale'));
+      const next = await nextBumpAt(env, ad.id);
+      if (next > now()) return answer(env, cq, t(L, 'bump_wait', { d: fmtDate(next) }), true);
+      const r = await bumpAd(env, ad);
+      if (!r.ok) return answer(env, cq, r.error, true);
       await answer(env, cq);
       return send(env, user.id, t(L, 'bumped', { id: ad.id }) + '\n' + postLink(env, r.ids[0]));
     }

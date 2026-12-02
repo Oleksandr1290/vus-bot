@@ -6,7 +6,7 @@ import { tt } from './i18n.js';
 import { DOCS } from './docs.js';
 import { CURRENCY, cityLatin, slug } from './data.js';
 
-export const ASSET_VERSION = '17';
+export const ASSET_VERSION = '18';
 
 const catName = (lang, key) => { const c = categoryByKey(key); return c ? (c[lang] || c.ua).replace(/^\S+\s/, '') : key; };
 const subName = (lang, cat, sub) => { const s = subcatByKey(cat, sub); return s ? (s[lang] || s.ua) : ''; };
@@ -219,6 +219,7 @@ export function homePage(env, { lang, ads, fx, counts, week, popular, preset = n
           <p id="count">${plural(filtered.length, tt(lang, 'found'))}</p>
         </div>
         <div class="feed-tools">
+          ${ads.some((a) => a.geo) ? `<a class="map-btn" href="/map">${tt(lang, 'map')}</a>` : ''}
           <select class="sort" id="sort" aria-label="Sort">
             <option value="new" data-t="sort_new">${tt(lang, 'sort_new')}</option>
             <option value="cheap" data-t="sort_cheap">${tt(lang, 'sort_cheap')}</option>
@@ -277,6 +278,23 @@ export function homePage(env, { lang, ads, fx, counts, week, popular, preset = n
   });
 }
 
+// Map: only ads whose authors allowed it; city centre unless the author gave an exact place.
+// OpenStreetMap tiles with attribution, Leaflet from a CDN.
+export function mapPage(env, { lang, ads, donate }) {
+  const pts = ads.filter((a) => a.geo).map((a) => ({ id: a.id, title: a.title, city: a.city, country: a.country, geo: a.geo, photo: (a.photos || [])[0] || null }));
+  const body = `<main class="wrap map-page">
+  <p class="crumbs"><a href="/" data-t="back_home">${tt(lang, 'back_home')}</a></p>
+  <h1 class="landing-h1">${tt(lang, 'map_title')}</h1>
+  <p class="lead">${tt(lang, 'map_lead')}</p>
+  ${pts.length ? '<div id="map" class="map-box" role="region" aria-label="Map"></div>' : `<div class="zero"><p>${tt(lang, 'map_empty')}</p></div>`}
+</main>`;
+  return layout(env, {
+    lang, title: tt(lang, 'map_title') + ' | ВУС', desc: tt(lang, 'map_lead'), path: '/map', body,
+    head: pts.length ? '<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>' : '',
+    data: baseData(env, lang, { page: 'map', ads: [], points: pts, donate }),
+  });
+}
+
 // Author page: name, photo, since when in VUS, verified badge and active ads. No @username, no Telegram id.
 export function authorPage(env, { lang, author, ads, fx, donate }) {
   const since = new Date((author.since || 0) * 1000);
@@ -329,6 +347,7 @@ export function adPage(env, { lang, ad, raw, fx, similar, donate }) {
     <p class="detail-text">${esc(ad.text)}</p>
     ${ad.tags && ad.tags.length ? `<p class="tags">${ad.tags.map((x) => `<a href="/?tag=${encodeURIComponent(x)}">#${esc(x)}</a>`).join('')}</p>` : ''}
     <div class="detail-meta"><span>${ago(lang, ad.h)}</span><span id="views">👁 ${ad.views}</span>${ad.star ? `<span style="color:var(--ink);font-weight:600">${tt(lang, 'star')}</span>` : ''}</div>${badgesLine(lang, ad, true)}
+    ${ad.geo ? `<a class="map-btn map-on" href="/map?ad=${ad.id}">${tt(lang, 'map_on')}${ad.geo.x && ad.geo.place ? ': ' + esc(ad.geo.place) : ''}</a>` : ''}
     ${ad.au ? `<a class="author-link" href="/author/${ad.au.id}"><span class="av">${esc((ad.au.name || '?')[0])}</span><span><small>${tt(lang, 'author')}</small><b>${esc(ad.au.name || '—')}</b></span><em>${tt(lang, 'author_all')} →</em></a>` : ''}
     ${ad.hasContact ? `<div class="reveal"><button class="btn" type="button" id="show-contact" data-t="show">${tt(lang, 'show')}</button><span id="contact-val" hidden></span></div>` : ''}
     <div class="safety"><b data-t="safety_t">${tt(lang, 'safety_t')}</b><ul>${[1, 2, 3, 4].map((i) => `<li data-t="safety${i}">${tt(lang, 'safety' + i)}</li>`).join('')}</ul></div>

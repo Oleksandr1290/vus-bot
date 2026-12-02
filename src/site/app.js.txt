@@ -277,6 +277,10 @@ function drawPost() {
       '<label class="full">' + tr('f_tags') + '<input type="text" name="tags" maxlength="300" placeholder="' + tr('f_tags_ph') + '" value="' + esc(e && e.raw.tags ? e.raw.tags.split(',').map(function (x) { return x.replace(/_/g, ' '); }).join(', ') : '') + '"></label>' +
       '<label class="full">' + tr('f_photos') + '<input type="file" name="photos" id="f-photos" accept="image/*" multiple style="display:none"><span class="drop" id="f-drop">📷 ' + tr('f_drop') + '</span><span class="hint">' + tr('f_photos_hint') + '</span><span class="previews" id="f-prev"></span></label>' +
       '<label class="full tick"><input type="checkbox" name="site" value="1" checked> ' + tr('f_site') + '</label>' +
+      '<label class="full">' + tr('f_map') + '<select name="map" id="f-map">' +
+        ['', 'city', 'exact'].map(function (v) { return '<option value="' + v + '"' + ((e ? e.raw.map : '') === v ? ' selected' : '') + '>' + tr('f_map_' + (v || 'no')) + '</option>'; }).join('') +
+        '</select><input type="text" name="mapaddr" id="f-mapaddr" maxlength="120" placeholder="' + tr('f_mapaddr_ph') + '" value="' + esc(e ? e.raw.mapaddr : '') + '"' + (e && e.raw.map === 'exact' ? '' : ' hidden') + '>' +
+        '<span class="hint">' + tr('f_map_hint') + '</span></label>' +
       '<label class="full tick prepay"><input type="checkbox" name="noprepay" value="1" id="f-noprepay"' + (e ? ' checked' : '') + '> <span><b>' + tr('f_noprepay') + '</b><br><small>' + tr('f_noprepay_hint') + '</small></span></label>' +
       '</form><p id="f-err" class="sub" style="color:#B3261E;margin:14px 0 0" hidden></p>' +
       '<div class="actions"><span></span><button class="btn" type="button" id="send">' + tr('send') + '</button></div>';
@@ -294,6 +298,7 @@ function drawPost() {
   if ($('f-sub')) $('f-sub').onchange = function (ev) { state.psub = ev.target.value || null; ev.target.classList.remove('bad'); };
   if ($('f-cc')) $('f-cc').onchange = function (ev) { state.pcc = ev.target.value; drawPost(); };
   if ($('f-city')) $('f-city').onchange = function (ev) { $('f-city-other').hidden = ev.target.value !== '__other'; };
+  if ($('f-map')) $('f-map').onchange = function (ev) { $('f-mapaddr').hidden = ev.target.value !== 'exact'; if (!$('f-mapaddr').hidden) $('f-mapaddr').focus(); };
   if ($('f-drop')) $('f-drop').onclick = function () { $('f-photos').click(); };
   if ($('f-photos')) $('f-photos').onchange = function () {
     var files = [].slice.call($('f-photos').files, 0, 10);
@@ -310,6 +315,7 @@ function submitPost() {
   fd.set('tg', state.contacts.tg ? '1' : '0');
   fd.set('site', form.querySelector('[name=site]').checked ? '1' : '0');
   if (state.edit) fd.set('replace', state.edit.id);
+  if ($('f-map').value === 'exact' && !$('f-mapaddr').value.trim()) { err.textContent = tr('f_mapaddr_need'); err.hidden = false; $('f-mapaddr').focus(); return; }
   if (!$('f-noprepay').checked) { err.textContent = tr('f_noprepay_need'); err.hidden = false; $('f-noprepay').focus(); return; }
   fd.set('noprepay', '1');
   if (!state.psub) { err.textContent = tr('f_sub_need'); err.hidden = false; $('f-sub').classList.add('bad'); $('f-sub').focus(); return; }
@@ -322,7 +328,7 @@ function submitPost() {
   var btn = $('send'); btn.disabled = true; btn.textContent = tr('sending');
   api('/api/ads', { form: fd }).then(function (r) {
     btn.disabled = false; btn.textContent = tr('send');
-    if (r && r.ok) { state.published = r.published; state.step = 3; state.edit = null; refreshMe(); drawPost(); return; }
+    if (r && r.ok) { state.published = r.published; state.step = 3; state.edit = null; refreshMe(); drawPost(); if (r.mapNote) toast(tr('map_' + r.mapNote)); return; }
     var e = r && r.error;
     if (e === 'membership') { state.member = r.member; state.step = 1; drawPost(); return; }
     if (e === 'auth') { state.me = null; state.step = 0; renderAuth(); drawPost(); return; }
@@ -347,7 +353,12 @@ function statusBadge(a) {
 function myActions(a) {
   var b = function (act, label) { return '<button class="ghost" type="button" data-my="' + act + ':' + a.id + '">' + label + '</button>'; };
   if (state.soldAsk === a.id) return '<span class="sold-q">' + tr('sold_q') + '</span>' + b('sv-vus', tr('sold_vus')) + b('sv-other', tr('sold_other')) + b('sv-none', tr('sold_none'));
-  if (a.status === 'published') return '<a class="ghost" href="/ad/' + a.id + '">' + tr('a_open') + '</a>' + b('ext', tr('a_ext')) + b('edit', tr('a_edit')) + b('sold', tr('a_sold')) + b('del', tr('a_del'));
+  if (a.status === 'published') {
+    // Free bump once in 7 days per ad: re-posted in the channel and moved to the top here.
+    var nowS = Date.now() / 1000;
+    var up = a.bumpAt > nowS ? '<span class="bump-wait">' + tr('a_bump_wait', { d: new Date(a.bumpAt * 1000).toLocaleDateString(state.lang === 'en' ? 'en-GB' : 'uk-UA', { day: 'numeric', month: 'short' }) }) + '</span>' : b('bump', tr('a_bump'));
+    return '<a class="ghost" href="/ad/' + a.id + '">' + tr('a_open') + '</a>' + up + b('ext', tr('a_ext')) + b('edit', tr('a_edit')) + b('sold', tr('a_sold')) + b('del', tr('a_del'));
+  }
   if (a.status === 'sold') return '';
   if (a.status === 'pending') return b('del', tr('a_del'));
   if (a.status === 'rejected') return b('edit', tr('a_edit')) + b('del', tr('a_del'));
@@ -484,6 +495,9 @@ document.addEventListener('click', function (e) {
     if (p[0] === 'del') { if (!confirm(tr('del_q'))) return; api('/api/my/' + id + '/delete', { body: {} }).then(function () { toast(tr('deleted')); openCab(); }); }
     else if (p[0] === 'ext') api('/api/my/' + id + '/extend', { body: {} }).then(function (r) { if (r && r.ok) toast(tr('extended', { n: r.days })); openCab(); });
     else if (p[0] === 'edit' && ad) { refreshMe().then(function () { openPost(ad); }); }
+    else if (p[0] === 'bump') {
+      api('/api/my/' + id + '/bump', { body: {} }).then(function (r) { toast(r && r.ok ? tr('a_bumped') : tr('a_bump_fail')); openCab(); });
+    }
     else if (p[0] === 'sold') { state.soldAsk = id; openCab.draw && openCab.draw(); }
     else if (p[0].indexOf('sv-') === 0) {
       var via = p[0].slice(3); state.soldAsk = null;
@@ -578,6 +592,86 @@ if (D.page === 'ad' && D.ad) {
 }
 
 // ── 🎡 wheel of fortune (/koleso) ──
+// ── map: ads whose authors allowed it. City pins group several ads; exact places are separate pins ──
+if (D.page === 'map' && D.points && D.points.length) (function () {
+  [].forEach.call(document.querySelectorAll('.fab'), function (f) { f.hidden = true; }); // the map needs the whole screen
+  function start() {
+    if (!window.L) { setTimeout(start, 100); return; }
+    var map = L.map('map', { zoomControl: true, scrollWheelZoom: true, worldCopyJump: true });
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 18, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+    }).addTo(map);
+    // Far away: one circle per city (all its ads). Close up (zoom 12+): exact places as pins, the rest at the city centre.
+    var NEAR = 12, cities = {};
+    D.points.forEach(function (p) {
+      var k = p.country + '|' + p.city;
+      var c = cities[k] || (cities[k] = { name: p.city, pts: [], exact: [], plain: [], centre: null });
+      c.pts.push(p);
+      if (p.geo.x) c.exact.push(p); else { c.plain.push(p); if (!c.centre) c.centre = [p.geo.lat, p.geo.lon]; }
+    });
+    Object.keys(cities).forEach(function (k) {
+      var c = cities[k];
+      if (!c.centre) c.centre = [c.exact.reduce(function (s, p) { return s + p.geo.lat; }, 0) / c.exact.length, c.exact.reduce(function (s, p) { return s + p.geo.lon; }, 0) / c.exact.length];
+    });
+    function listHtml(pts, head) {
+      return '<div class="mp-pop">' + (head ? '<b class="mp-h">' + esc(head) + '</b>' : '') + pts.map(function (p) {
+        return '<a class="mp-row" href="/ad/' + p.id + '">' + (p.photo ? '<img src="' + p.photo + '" alt="">' : '<span class="mp-ph">ВУС</span>') +
+          '<span>' + esc(p.title) + '<small>' + esc(p.city) + (p.geo.x && p.geo.place ? ' · ' + esc(p.geo.place) : ' · ' + tr('map_city_only')) + '</small></span></a>';
+      }).join('') + '</div>';
+    }
+    var delay = 0;
+    function icon(kind, n) {
+      var html = kind === 'pin' ? '<span class="mp-pin" style="animation-delay:' + delay + 'ms"></span>'
+        : '<span class="mp-city" style="animation-delay:' + delay + 'ms">' + n + '</span>';
+      delay = Math.min(delay + 60, 600);
+      return L.divIcon({ className: 'mp-icon', html: html, iconSize: kind === 'pin' ? [30, 40] : [46, 46], iconAnchor: kind === 'pin' ? [15, 38] : [23, 23], popupAnchor: kind === 'pin' ? [0, -34] : [0, -20] });
+    }
+    function marker(layer, ll, kind, pts, head, zoomTo) {
+      var m = L.marker(ll, { icon: icon(kind, pts.length), keyboard: true, title: head || pts[0].title, zIndexOffset: kind === 'pin' ? 0 : 500 }).addTo(layer);
+      m.bindPopup(listHtml(pts, head), { maxWidth: 280, className: 'mp-popup', autoPanPadding: [20, 20] });
+      // Tap: the map flies smoothly to the place, then the list opens.
+      m.on('click', function () {
+        m.closePopup();
+        map.flyTo(ll, Math.max(map.getZoom(), zoomTo), { duration: 1.1 });
+        map.once('moveend', function () { var t = m._map ? m : (near.byCity[head] || null); if (t) t.openPopup(); });
+      });
+      return m;
+    }
+    var far = L.layerGroup(), near = L.layerGroup(), byAd = {};
+    near.byCity = {};
+    Object.keys(cities).forEach(function (k) {
+      var c = cities[k], head = c.name + ' · ' + tr('map_n', { n: c.pts.length });
+      var fm = marker(far, c.centre, 'city', c.pts, head, NEAR);
+      c.pts.forEach(function (p) { byAd[p.id] = { far: fm }; });
+      if (c.plain.length) {
+        var nh = c.name + ' · ' + tr('map_n', { n: c.plain.length }) + ' · ' + tr('map_city_only');
+        var nm = marker(near, c.centre, 'city', c.plain, nh, NEAR);
+        near.byCity[head] = nm;
+        c.plain.forEach(function (p) { byAd[p.id].near = nm; });
+      }
+      c.exact.forEach(function (p) { byAd[p.id].near = marker(near, [p.geo.lat, p.geo.lon], 'pin', [p], '', 15); });
+    });
+    function swap() {
+      delay = 0;
+      var show = map.getZoom() >= NEAR ? near : far, hide = show === near ? far : near;
+      if (map.hasLayer(hide)) map.removeLayer(hide);
+      if (!map.hasLayer(show)) map.addLayer(show);
+    }
+    map.on('zoomend', swap);
+    var all = Object.keys(cities).map(function (k) { return cities[k].centre; });
+    if (all.length === 1) map.setView(all[0], 11); else map.fitBounds(L.latLngBounds(all), { padding: [40, 40], maxZoom: 11 });
+    swap();
+    // /map?ad=ID: fly straight to that ad and open it.
+    var want = Number(new URLSearchParams(location.search).get('ad'));
+    if (want && byAd[want] && byAd[want].near) setTimeout(function () {
+      var m = byAd[want].near;
+      map.flyTo(m.getLatLng(), 15, { duration: 1.4 });
+      map.once('moveend', function () { m.openPopup(); });
+    }, 500);
+  }
+  start();
+})();
+
 if (D.page === 'wheel') (function () {
   var COLORS = ['#2E7D5B', '#F2C94C', '#2F80ED', '#EB5757', '#9B51E0', '#F2994A', '#27AE60', '#56CCF2', '#BB6BD9'];
   var data = null, rot = 0, busy = false;

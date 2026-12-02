@@ -112,6 +112,7 @@ export function publicAd(ad, inviteCount = 0) {
     // Author: public id + first name only (no @username, no Telegram id).
     au: ad.au_pid ? { id: ad.au_pid, name: String(ad.au_name || '').slice(0, 40) } : null,
     ver: !!ad.au_ver, noPrepay: !!ad.no_prepay,
+    geo: ad.map_mode && ad.lat != null ? { lat: ad.lat, lon: ad.lon, x: ad.map_mode === 'exact' ? 1 : 0, place: ad.map_mode === 'exact' ? (ad.map_addr || '') : '' } : null,
     zero: !free && (ad.price === 'free' || ad.price === 's:0' || ad.category === 'free'),
   };
 }
