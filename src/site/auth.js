@@ -37,13 +37,23 @@ export async function makeSessionCookie(env, uid, ver = 0, staff = false) {
 export const clearSessionCookie = () => `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
 
 export async function sessionUserId(env, request) {
-  const raw = (request.headers.get('cookie') || '').split(/;\s*/).find((c) => c.startsWith(COOKIE + '='));
-  if (!raw) return null;
-  const [uid, ver, exp, sig] = raw.slice(COOKIE.length + 1).split('.');
-  if (!uid || !ver || !exp || !sig || Number(exp) < now()) return null;
-  const calc = await hmacHex(sessionKey(env), `${uid}.${ver}.${exp}`);
-  return calc === sig ? { uid: Number(uid), ver: Number(ver) } : null;
+  const r = await sessionCheck(env, request);
+  return r.ok ? { uid: r.uid, ver: r.ver } : null;
 }
+
+// Same check, but says why a session is not accepted (for the login diagnostics).
+export async function sessionCheck(env, request) {
+  const raw = (request.headers.get('cookie') || '').split(/;\s*/).find((c) => c.startsWith(COOKIE + '='));
+  if (!raw) return { ok: false, why: 'no_cookie' };
+  const [uid, ver, exp, sig] = raw.slice(COOKIE.length + 1).split('.');
+  if (!uid || !ver || !exp || !sig) return { ok: false, why: 'broken_cookie' };
+  if (Number(exp) < now()) return { ok: false, why: 'expired' };
+  const calc = await hmacHex(sessionKey(env), `${uid}.${ver}.${exp}`);
+  return calc === sig ? { ok: true, uid: Number(uid), ver: Number(ver) } : { ok: false, why: 'bad_signature' };
+}
+
+// One-time code for "log in through the bot": random, 32 hex characters.
+export const newLoginToken = () => hex(crypto.getRandomValues(new Uint8Array(16)).buffer);
 
 // Short anonymous fingerprint of the visitor for rate limits (never stored in clear).
 export async function visitorHash(env, request) {

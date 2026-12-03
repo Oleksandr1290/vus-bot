@@ -23,6 +23,7 @@ import { contactKeys, contactLimit, afterSubmit, cronSuspectDigest, cronHideMemb
 import { onWheelButton, cronWheel, wheelOn } from './wheel.js';
 import { cronTeam } from './team.js';
 import { placeAd } from './geo.js';
+import { onWebLoginStart, onWebLoginButton } from './weblogin.js';
 import {
   requireMembership, askIdea, onIdeaText, onIdeaButton, onIdeaReplyInput, askDeleteData, onDeleteDataButton,
   showDonate, onDonateButton, onPreCheckout, onPayment, cronDonations, donationsOn,
@@ -30,7 +31,7 @@ import {
 } from './community.js';
 import { onJoinRequest, onCaptchaButton, cronGuard } from './guard.js';
 import { showInvite, onRefButton, onChannelMember, cronReferral } from './referral.js';
-import { levelOf, nextBumpAt, bumpAd } from './common.js';
+import { levelOf, nextBumpAt, bumpAd, setBotTexts } from './common.js';
 
 // ───────────────────────────── entry points ─────────────────────────────
 
@@ -73,7 +74,8 @@ export default {
       cmds.push(await tg(env, 'setMyCommands', { commands: pub('Головне меню', 'Сповіщення про нові оголошення', 'Запропонувати ідею', 'Подякувати ВУС', 'Видалити мої дані', 'Колесо фортуни') }));
       cmds.push(await tg(env, 'setMyCommands', { commands: pub('Главное меню', 'Уведомления о новых объявлениях', 'Предложить идею', 'Поблагодарить ВУС', 'Удалить мои данные', 'Колесо фортуны'), language_code: 'ru' }));
       cmds.push(await tg(env, 'setMyCommands', { commands: pub('Main menu', 'New-ad alerts', 'Suggest an idea', 'Thank VUS', 'Delete my data', 'Wheel of fortune'), language_code: 'en' }));
-      return Response.json({ webhook: hook, commands: cmds.map((c) => c.ok) });
+      const texts = await setBotTexts(env); // the text people see before pressing Start
+      return Response.json({ webhook: hook, commands: cmds.map((c) => c.ok), description: texts });
     }
 
     return new Response('ВУС bot is running');
@@ -152,6 +154,7 @@ async function onPrivateMessage(msg, env) {
     if (payload === 'donate') return showDonate(env, user);
     if (payload.startsWith('report_')) return startReport(env, user, payload.slice(7));
     if (payload.startsWith('prepay_')) return startReport(env, user, payload.slice(7), 'prepay');
+    if (payload.startsWith('wl_')) return onWebLoginStart(env, user, payload.slice(3));
     if (payload.startsWith('rep_') && user.isStaff) return openReport(env, user, payload.slice(4));
     return showMenu(env, user, 'welcome');
   }
@@ -872,6 +875,7 @@ async function onCallback(cq, env) {
   const user = await upsertUser(env, cq.from);
 
   if (parts[0] === 'wh') return onWheelButton(env, user, cq, parts);
+  if (parts[0] === 'wl') return onWebLoginButton(env, user, cq, parts);
 
   // "Це не я": ends every website session of this account at once.
   if (cq.data === 'sec:killall') {

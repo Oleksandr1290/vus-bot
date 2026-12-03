@@ -401,10 +401,10 @@
   .cat.is-empty,.sub.is-empty{opacity:.5}
   .cat-all{background:var(--ink);color:#fff;border-color:var(--ink)}
   .subs{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}
-  .sub{font:500 14px var(--body);padding:7px 12px;border-radius:999px;border:1.5px solid rgba(27,32,29,.25);background:#fff;color:var(--ink);cursor:pointer}
-  .sub em{font-style:normal;color:var(--graphite);margin-left:6px}
-  .sub[aria-pressed="true"]{background:var(--ink);color:#fff;border-color:var(--ink)}
-  .sub[aria-pressed="true"] em{color:rgba(255,255,255,.7)}
+  button.sub{font:500 14px var(--body);padding:7px 12px;border-radius:999px;border:1.5px solid rgba(27,32,29,.25);background:#fff;color:var(--ink);cursor:pointer}
+  button.sub em{font-style:normal;color:var(--graphite);margin-left:6px}
+  button.sub[aria-pressed="true"]{background:var(--ink);color:#fff;border-color:var(--ink)}
+  button.sub[aria-pressed="true"] em{color:rgba(255,255,255,.7)}
   dialog.catalog{max-width:min(980px,calc(100vw - 24px))}
   .cat-grid{display:grid;grid-template-columns:300px 1fr;gap:18px;margin-top:10px}
   .cat-left{display:flex;flex-direction:column;gap:2px;border-right:1px solid rgba(27,32,29,.12);padding-right:12px}
@@ -498,3 +498,12 @@
   .mp-row span{font-size:14px;font-weight:600;line-height:1.3}
   .mp-row small{display:block;font-weight:400;color:var(--graphite);font-size:12px}
   @media (prefers-reduced-motion:reduce){.mp-city,.mp-pin{animation:none}}
+  /* login via the bot */
+  .bot-login{display:grid;gap:8px;justify-items:start;margin:12px 0}
+  .bot-login .btn{display:inline-flex;align-items:center;gap:8px}
+  .bot-login small{color:var(--graphite);font-size:13px;line-height:1.4}
+  .or{margin:12px 0;color:var(--graphite);font-size:13px}
+  .bl-wait{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:14px;padding:12px 14px;border-radius:12px;background:rgba(42,171,238,.1);font-size:14px}
+  .bl-wait a{color:var(--ink);font-weight:600}
+  .spin{width:16px;height:16px;border-radius:50%;border:2.5px solid rgba(42,171,238,.3);border-top-color:#2AABEE;animation:spin .8s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}

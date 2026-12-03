@@ -188,13 +188,27 @@ function openNotify() {
 // ── login ──
 window.onTelegramAuth = function (user) {
   api('/api/login', { body: user }).then(function (r) {
-    if (!r || !r.ok) { toast(r && r.error === 'banned' ? tr('banned') : tr('login_err')); return; }
+    if (!r || !r.ok) {
+      toast(r && r.error === 'banned' ? tr('banned') : tr('login_err_bot'));
+      if (!r || r.error !== 'banned') api('/api/diag', { body: { stage: 'login_failed', why: (r && r.error) || 'network' } });
+      return;
+    }
+    afterLogin(r);
+  });
+};
+// Logged in (widget or bot): show it, then make sure the browser really kept the session.
+function afterLogin(r) {
     setMe(r);
+    try { localStorage.setItem('vus_in', '1'); } catch (e) { /* private mode */ }
+    setTimeout(function () {
+      api('/api/me').then(function (m) {
+        if (m && m.ok && !m.user) { toast(tr('login_cookie')); api('/api/diag', { body: { stage: 'cookie_lost', why: m.why } }); }
+      });
+    }, 1200);
     if (D.page === 'wheel') { if ($('dlg-post').open) $('dlg-post').close(); if (window.loadWheel) window.loadWheel(); return; }
     if ($('dlg-post').open) { state.step = state.member && state.member.ch && state.member.gr ? 2 : 1; drawPost(); }
     if ($('dlg-cab').open) openCab();
-  });
-};
+}
 function setMe(r) { state.me = r.user; state.member = r.member; state.limits = r.limits; renderAuth(); if (D.page === 'home' && state.me.owner) renderHome(); if (D.page === 'ad' && state.me.owner && $('own-del-ad')) { $('own-del-ad').hidden = false; $('own-adm-ad').hidden = false; } }
 function loginWidget(container) {
   container.innerHTML = '';
@@ -236,7 +250,11 @@ function drawPost() {
   var head = closeBtn() + '<h2>' + tr('p_t') + '</h2>' + stepsBar();
   var body = '';
   if (state.step === 0) {
-    body = '<p class="sub">' + tr('p_login_p') + '</p><div id="tg-widget"></div><p class="sub" style="margin-top:16px;font-size:14px">' + tr('p_login_note') + '</p>';
+    // On a phone the bot login goes first: it needs no Telegram pop-up window.
+    var mob = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+    var botBtn = '<div class="bot-login"><button class="btn" type="button" id="bot-login">' + TG_ICON + ' ' + tr('bl_btn') + '</button><small>' + tr(mob ? 'bl_hint_mob' : 'bl_hint') + '</small></div>';
+    body = '<p class="sub">' + tr('p_login_p') + '</p>' + (mob ? botBtn + '<p class="or">' + tr('bl_or') + '</p><div id="tg-widget"></div>' : '<div id="tg-widget"></div><p class="or">' + tr('bl_or') + '</p>' + botBtn) +
+      '<div id="bl-wait" class="bl-wait" hidden></div><p class="sub" style="margin-top:16px;font-size:14px">' + tr('p_login_note') + '</p>';
   } else if (state.step === 1) {
     var m = state.member || { ch: false, gr: false };
     body = '<p class="sub"><b>' + tr('hello') + ' ' + esc(state.me.name) + '.</b> ' + tr('p_check_p') + '</p><ul class="check">' +
@@ -290,7 +308,7 @@ function drawPost() {
   }
   $('post-sheet').innerHTML = head + body;
   $('post-sheet').scrollTop = 0;
-  if (state.step === 0) loginWidget($('tg-widget'));
+  if (state.step === 0) { loginWidget($('tg-widget')); $('bot-login').onclick = botLogin; }
   if ($('recheck')) $('recheck').onclick = function () {
     api('/api/membership').then(function (r) { if (r && r.ok) { state.member = r.member; if (r.member.ch && r.member.gr) state.step = 2; drawPost(); } });
   };
@@ -340,6 +358,35 @@ function submitPost() {
     err.hidden = false;
   });
 }
+// ── log in through the bot: get a one-time code, open the bot, wait until it's confirmed there ──
+var blTimer = null;
+function botLogin() {
+  var w = window.open('about:blank', '_blank'); // opened right on the tap, so phones don't block it
+  api('/api/blogin/start', { body: {} }).then(function (r) {
+    if (!r || !r.ok) { if (w) w.close(); toast(tr('bl_fail')); return; }
+    if (w) w.location.href = r.url; // no new window allowed (some in-app browsers): the link below opens the bot, this page keeps waiting
+    var box = $('bl-wait'); box.hidden = false;
+    box.innerHTML = '<span class="spin" aria-hidden="true"></span><span>' + tr('bl_wait') + '</span><a href="' + r.url + '" target="_blank" rel="noopener">' + tr('bl_again') + '</a>';
+    var started = Date.now();
+    function poll() {
+      api('/api/blogin/poll?t=' + r.token).then(function (p) {
+        if (p && p.ok && p.user) { stop(); box.hidden = true; afterLogin(p); return; }
+        if (p && p.ok === false) {
+          stop(); box.innerHTML = '<span>' + tr(p.error === 'denied' ? 'bl_denied' : p.error === 'banned' ? 'banned' : 'bl_expired') + '</span>';
+          if (p.error === 'server') api('/api/diag', { body: { stage: 'bot_login_failed', why: 'server' } });
+          return;
+        }
+        if (Date.now() - started > 11 * 60 * 1000) { stop(); box.innerHTML = '<span>' + tr('bl_expired') + '</span>'; }
+      });
+    }
+    function onBack() { if (!document.hidden) poll(); } // back from Telegram: check right away
+    function stop() { clearInterval(blTimer); blTimer = null; document.removeEventListener('visibilitychange', onBack); window.removeEventListener('focus', onBack); }
+    if (blTimer) clearInterval(blTimer);
+    blTimer = setInterval(poll, 2000);
+    document.addEventListener('visibilitychange', onBack); window.addEventListener('focus', onBack);
+  });
+}
+
 function refreshMe() { return api('/api/me').then(function (r) { if (r && r.ok && r.user) setMe(r); return r; }); }
 
 // ── cabinet ──
@@ -392,8 +439,8 @@ function openCab() {
     $('cab-sheet').innerHTML = closeBtn() + '<h2>' + tr('cabinet') + '</h2><p class="sub">' + tr('hello') + ' ' + esc(state.me.name) + (state.me.nick ? ' · @' + esc(state.me.nick) : '') + '</p>' +
       '<div class="cab-tabs" role="group">' + tabs + '</div>' + body + '<div class="actions">' + (state.me.owner ? '<a class="btn" href="/admin">' + tr('admin') + '</a>' : '<span></span>') + '<button class="ghost" type="button" id="logout">' + tr('logout') + '</button><button class="ghost" type="button" id="logout-all">' + tr('logout_all') + '</button></div>';
     if ($('copy-link')) $('copy-link').onclick = function () { try { navigator.clipboard.writeText($('ref-link').value); } catch (e) {} toast(tr('copied')); };
-    $('logout-all').onclick = function () { if (!confirm(tr('logout_all_q'))) return; api('/api/logout-all', { body: {} }).then(function () { state.me = null; state.my = null; $('dlg-cab').close(); renderAuth(); toast(tr('logout_all_done')); }); };
-    $('logout').onclick = function () { api('/api/logout', { body: {} }).then(function () { state.me = null; state.my = null; $('dlg-cab').close(); renderAuth(); }); };
+    $('logout-all').onclick = function () { if (!confirm(tr('logout_all_q'))) return; try { localStorage.removeItem('vus_in'); } catch (e) { /* ignore */ } api('/api/logout-all', { body: {} }).then(function () { state.me = null; state.my = null; $('dlg-cab').close(); renderAuth(); toast(tr('logout_all_done')); }); };
+    $('logout').onclick = function () { try { localStorage.removeItem('vus_in'); } catch (e) { /* ignore */ } api('/api/logout', { body: {} }).then(function () { state.me = null; state.my = null; $('dlg-cab').close(); renderAuth(); }); };
   };
   openCab.draw = draw;
   draw();
@@ -921,5 +968,13 @@ if (D.page === 'admin') (function () {
 })();
 
 renderAll();
-refreshMe();
+refreshMe().then(function (r) {
+  // Was logged in on this device before, but the site no longer recognises it: report why (once a day).
+  var was = false; try { was = localStorage.getItem('vus_in') === '1'; } catch (e) { /* ignore */ }
+  if (r && r.ok && !r.user && was && r.why && r.why !== 'expired') {
+    var day = String(Math.floor(Date.now() / 86400000)), seen = '';
+    try { seen = localStorage.getItem('vus_diag'); localStorage.setItem('vus_diag', day); localStorage.removeItem('vus_in'); } catch (e) { /* ignore */ }
+    if (seen !== day) api('/api/diag', { body: { stage: 'session_lost', why: r.why } });
+  }
+});
 })();

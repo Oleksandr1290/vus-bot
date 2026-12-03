@@ -199,6 +199,8 @@ export async function ensureSchema(env) {
   }
   try { await env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_pub ON users(pub_id)').run(); } catch (e) { /* ok */ }
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS geo_cache (q TEXT PRIMARY KEY, lat REAL, lon REAL, at INTEGER NOT NULL)').run();
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS web_logins (token TEXT PRIMARY KEY, created_at INTEGER NOT NULL, user_id INTEGER,
+    status TEXT NOT NULL DEFAULT 'new', vh TEXT, ua TEXT, country TEXT)`).run();
   if (!(await getSetting(env, 'team_v1'))) {
     await env.DB.prepare("UPDATE admins SET role = 'mod', last_active = ? WHERE role IS NULL").bind(now()).run();
     await setSetting(env, 'team_v1', String(now()));
@@ -682,4 +684,33 @@ export async function bumpAd(env, ad, { free = true } = {}) {
   await env.DB.prepare('UPDATE ads SET channel_msg_ids = ?, channel_kind = ?, published_at = ? WHERE id = ?').bind(JSON.stringify(r.ids), r.kind, now(), ad.id).run();
   if (free) await env.DB.prepare('INSERT INTO bumps (ad_id, user_id, created_at) VALUES (?, ?, ?)').bind(ad.id, ad.user_id, now()).run();
   return { ok: true, ids: r.ids };
+}
+
+// ───────────────────────────── bot profile texts ─────────────────────────────
+// "What can this bot do?" (seen before pressing Start) and the short line in the bot profile. UA by default, RU and EN by app language.
+export async function setBotTexts(env) {
+  const ch = '@' + (env.CHANNEL_USERNAME || 'vus_ogoloshennya_ua');
+  const chat = '@' + (env.GROUP_USERNAME || 'vus_chat');
+  const site = String(env.SITE_URL || 'https://ogoloshennya.qr-tools.net').replace(/^https?:\/\//, '').replace(/\/$/, '');
+  const T = {
+    '': {
+      d: `👋 Привіт! Це бот ВУС, Вільної Української Спільноти.\n\n📝 Тут можна безкоштовно подати оголошення: робота, житло, речі, послуги. Безкоштовно назавжди, без «топів» за гроші і без передоплат.\n\n✅ Кожне оголошення перевіряє модератор і публікує в каналі ${ch} та на сайті ${site}\n\n💬 Чат спільноти: ${chat}\n\nНатисніть «Почати» 👇`,
+      s: `Безкоштовні оголошення для українців назавжди. Канал ${ch} · сайт ${site}`,
+    },
+    ru: {
+      d: `👋 Привет! Это бот ВУС, Свободного Украинского Сообщества.\n\n📝 Здесь можно бесплатно подать объявление: работа, жильё, вещи, услуги. Бесплатно навсегда, без «топов» за деньги и без предоплат.\n\n✅ Каждое объявление проверяет модератор и публикует в канале ${ch} и на сайте ${site}\n\n💬 Чат сообщества: ${chat}\n\nНажмите «Старт» 👇`,
+      s: `Бесплатные объявления для украинцев навсегда. Канал ${ch} · сайт ${site}`,
+    },
+    en: {
+      d: `👋 Hi! This is the bot of VUS, a free Ukrainian community.\n\n📝 Post ads for free: jobs, housing, items, services. Free forever, no paid “top” spots and no prepayments.\n\n✅ A moderator checks every ad and publishes it in the channel ${ch} and on the website ${site}\n\n💬 Community chat: ${chat}\n\nPress “Start” 👇`,
+      s: `Free ads for Ukrainians, forever. Channel ${ch} · website ${site}`,
+    },
+  };
+  const out = [];
+  for (const [lang, x] of Object.entries(T)) {
+    const extra = lang ? { language_code: lang } : {};
+    out.push((await tg(env, 'setMyDescription', { description: x.d.slice(0, 512), ...extra })).ok);
+    out.push((await tg(env, 'setMyShortDescription', { short_description: x.s.slice(0, 120), ...extra })).ok);
+  }
+  return out.every(Boolean);
 }

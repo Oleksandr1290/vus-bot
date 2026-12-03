@@ -14,6 +14,7 @@ import { onInviteeBanned, revokeOnLeave } from './referral.js';
 import { flagSuspect } from './protect.js';
 import { adNo, refCount, levelOf, ADMIN_REFS_NEEDED, ADMIN_CMDS, OWNER_CMDS, setStaffCommands, syncAdminStatus, logEvent } from './common.js';
 import { showStats, showMembers, memberStatsBlock, onStatsButton } from './stats.js';
+import { setBotTexts } from './common.js';
 import { appoint, traineeDeny, touchAdmin, onTeamCommand, startPromo, onPromoInput, onPromoButton } from './team.js';
 
 const BOT = (env) => env.BOT_USERNAME || 'vus_ua_bot';
@@ -763,6 +764,7 @@ export async function runSetup(env, owner, groupChat = null) {
     await setSetting(env, 'group_id', groupChat.id);
     lines.push(`✅ Групу «${esc(groupChat.title || '')}» прив’язано (ID ${groupChat.id})`);
   }
+  lines.push((await setBotTexts(env)) ? '✅ Опис бота (до кнопки «Почати») оновлено' : '⚠️ Не вдалося оновити опис бота');
   const me = await tg(env, 'getMe');
   const botId = me.ok ? me.result.id : null;
   const gid = await groupId(env);

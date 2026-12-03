@@ -9,7 +9,8 @@ import { contactKeys, contactLimit, afterSubmit, flagSuspect } from '../protect.
 import { parsePrice, categoryByKey, subcatByKey, COUNTRIES } from '../data.js';
 import { membership, notifyAlerts, createIdea, donationsOn } from '../community.js';
 import { createReport } from '../staff.js';
-import { verifyTelegramLogin, makeSessionCookie, clearSessionCookie, sessionUserId, visitorHash } from './auth.js';
+import { verifyTelegramLogin, makeSessionCookie, clearSessionCookie, sessionUserId, sessionCheck, visitorHash, newLoginToken } from './auth.js';
+import { LOGIN_TTL } from '../weblogin.js';
 import { wheelOn, sectors, fund, eligibility, spinsInfo, spin, useCoupon, winners, couponsOf, PRIZES } from '../wheel.js';
 import { limitsFor, publicAd, oneAd, countryByName, tgContacts } from './data.js';
 import { LEVELS, BUMP_GAP, nextBumpAt, bumpAd } from '../common.js';
@@ -81,6 +82,34 @@ function revealContact(ad) {
 }
 
 // Owner/admin login alert, and many accounts from one network in a day → "Підозрілі".
+// "Safari, iOS (в Telegram)": browser, system and whether the page is open inside the Telegram app.
+export function uaLabel(request) {
+  const ua = request.headers.get('user-agent') || '';
+  const inTg = /Telegram/i.test(ua) || (/iPhone|iPad/.test(ua) && !/Safari\//.test(ua)) || /; wv\)/.test(ua);
+  const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /FxiOS|Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'браузер';
+  const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : '';
+  return `${browser}${os ? ', ' + os : ''}${inTg ? ' (у вбудованому браузері Telegram)' : ''}`;
+}
+
+// Tells the owner exactly where a website login went wrong (at most 5 reports a day per visitor).
+async function loginProblem(env, request, stage, why, uid = null) {
+  const vh = await visitorHash(env, request);
+  if (await tooMany(env, 'login_diag', vh, 5)) return;
+  await logEvent(env, 'login_diag', uid, vh);
+  const STAGE = {
+    server: '❌ Помилка на сервері під час входу',
+    cookie_lost: '🍪 Вхід пройшов, але браузер не зберіг cookie входу',
+    session_lost: '🚪 Людину «вибило»: раніше вона входила, а тепер сайт її не впізнає',
+    login_failed: '⚠️ Вхід не вдався в браузері',
+    bot_login_failed: '⚠️ Вхід через бота не вдався',
+  };
+  const WHY = { no_cookie: 'cookie немає', broken_cookie: 'cookie пошкоджена', expired: 'термін cookie минув', bad_signature: 'підпис cookie не збігається',
+    old_session: 'сесію завершено («Це не я» або «Вийти всюди»)', banned: 'користувач заблокований', no_user: 'користувача немає в базі' };
+  if (!env.OWNER_ID) return;
+  await send(env, env.OWNER_ID, `🛠 Діагностика входу на сайт\n\n${STAGE[stage] || stage}\nПричина: ${WHY[why] || String(why || '—').slice(0, 300)}\nБраузер: ${uaLabel(request)}\nКраїна: ${request.headers.get('cf-ipcountry') || '?'}` +
+    (uid ? `\nTelegram ID: ${uid}` : ''));
+}
+
 async function noteLogin(env, request, user) {
   const day = Math.floor(now() / DAY);
   const ipHash = await visitorHash(env, request);
@@ -95,11 +124,8 @@ async function noteLogin(env, request, user) {
 
   async function ownerAlert() {
   if (!isOwner(env, user.id)) return;
-  const ua = request.headers.get('user-agent') || '';
-  const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'браузер';
-  const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : '';
   const country = request.headers.get('cf-ipcountry') || '?';
-  await send(env, user.id, `🔐 Новий вхід в адмін-панель сайту\n${browser}${os ? ', ' + os : ''} · країна: ${country}\n\nЯкщо це були не ви, натисніть кнопку: усі входи на сайт буде завершено.`,
+  await send(env, user.id, `🔐 Новий вхід в адмін-панель сайту\n${uaLabel(request)} · країна: ${country}\n\nЯкщо це були не ви, натисніть кнопку: усі входи на сайт буде завершено.`,
     { reply_markup: { inline_keyboard: [[{ text: '🚫 Це не я, завершити всі сесії', callback_data: 'sec:killall' }]] } });
   }
 }
@@ -253,13 +279,63 @@ export async function handleApi(env, request, path) {
   if (path === '/api/login' && method === 'POST') {
     const tgUser = await verifyTelegramLogin(env, await body());
     if (!tgUser) return fail('login', 401);
-    const user = await upsertUser(env, { id: tgUser.id, first_name: tgUser.first_name, username: tgUser.username }, { detect: true });
-    if (user.banned) return fail('banned', 403);
-    await noteLogin(env, request, user);
-    await refreshPhoto(env, user, tgUser.photo_url, true);
-    user.isOwner = isOwner(env, user.id);
-    await logEvent(env, 'site_login', user.id);
-    return json(await meInfo(env, user), 200, { 'set-cookie': await makeSessionCookie(env, user.id, user.sess_ver || 0, user.isStaff) });
+    let user = null;
+    try {
+      user = await upsertUser(env, { id: tgUser.id, first_name: tgUser.first_name, username: tgUser.username }, { detect: true });
+      if (user.banned) return fail('banned', 403);
+      await noteLogin(env, request, user);
+      await refreshPhoto(env, user, tgUser.photo_url, true);
+      user.isOwner = isOwner(env, user.id);
+      await logEvent(env, 'site_login', user.id);
+      return json(await meInfo(env, user), 200, { 'set-cookie': await makeSessionCookie(env, user.id, user.sess_ver || 0, user.isStaff) });
+    } catch (e) {
+      await loginProblem(env, request, 'server', e && e.message, user ? user.id : tgUser.id).catch(() => {});
+      return fail('server', 500);
+    }
+  }
+
+  // Log in through the bot: 1) the site gets a one-time code, 2) the person confirms it in the bot, 3) the site picks up the session.
+  if (path === '/api/blogin/start' && method === 'POST') {
+    const vh = await visitorHash(env, request);
+    if (await tooMany(env, 'blogin', vh, 20, 3600)) return fail('too_many', 429);
+    await logEvent(env, 'blogin', null, vh);
+    const token = newLoginToken();
+    await env.DB.prepare('INSERT INTO web_logins (token, created_at, vh, ua, country) VALUES (?, ?, ?, ?, ?)')
+      .bind(token, now(), vh, uaLabel(request), request.headers.get('cf-ipcountry') || null).run();
+    await env.DB.prepare('DELETE FROM web_logins WHERE created_at < ?').bind(now() - DAY).run();
+    return json({ ok: true, token, url: `https://t.me/${env.BOT_USERNAME}?start=wl_${token}` });
+  }
+  if (path === '/api/blogin/poll') {
+    const token = new URL(request.url).searchParams.get('t') || '';
+    const row = /^[0-9a-f]{32}$/.test(token) ? await env.DB.prepare('SELECT * FROM web_logins WHERE token = ?').bind(token).first() : null;
+    if (!row || now() - row.created_at > LOGIN_TTL + 60) return fail('expired', 410);
+    if (row.status === 'denied') return fail('denied', 403);
+    if (row.status === 'used') return fail('expired', 410);
+    if (row.status !== 'confirmed') return json({ ok: true, wait: true });
+    // One use only: the first browser that picks the code up gets the session.
+    const r = await env.DB.prepare("UPDATE web_logins SET status = 'used' WHERE token = ? AND status = 'confirmed'").bind(token).run();
+    if (!(r.meta && r.meta.changes)) return fail('expired', 410);
+    try {
+      const user = await getUser(env, row.user_id);
+      if (!user || user.banned) return fail('banned', 403);
+      user.isOwner = isOwner(env, user.id);
+      const a = await env.DB.prepare('SELECT 1 FROM admins WHERE user_id = ?').bind(user.id).first();
+      user.isStaff = user.isOwner || !!a;
+      await noteLogin(env, request, user);
+      await logEvent(env, 'site_login_bot', user.id);
+      return json(await meInfo(env, user), 200, { 'set-cookie': await makeSessionCookie(env, user.id, user.sess_ver || 0, user.isStaff) });
+    } catch (e) {
+      await loginProblem(env, request, 'server', e && e.message, row.user_id).catch(() => {});
+      return fail('server', 500);
+    }
+  }
+  // The browser reports a login problem it noticed (cookie not kept, "kicked out" later…).
+  if (path === '/api/diag' && method === 'POST') {
+    const b = await body();
+    const stage = ['cookie_lost', 'session_lost', 'login_failed', 'bot_login_failed'].includes(b.stage) ? b.stage : 'login_failed';
+    const chk = await sessionCheck(env, request);
+    await loginProblem(env, request, stage, b.why || (chk.ok ? 'cookie є, але сесію не прийнято' : chk.why), chk.ok ? chk.uid : null);
+    return json({ ok: true });
   }
   // 🎡 Wheel: public part (sectors, odds, fund, winners) + personal part when logged in.
   if (path === '/api/wheel') {
@@ -287,7 +363,14 @@ export async function handleApi(env, request, path) {
     if (u) await env.DB.prepare('UPDATE users SET sess_ver = sess_ver + 1 WHERE id = ?').bind(u.id).run();
     return json({ ok: true }, 200, { 'set-cookie': clearSessionCookie() });
   }
-  if (path === '/api/me') return u ? json(await meInfo(env, u)) : json({ ok: true, user: null });
+  if (path === '/api/me') {
+    if (u) return json(await meInfo(env, u));
+    // Not logged in: say why (no cookie, expired, session ended…) so the page can report a lost session.
+    const chk = await sessionCheck(env, request);
+    let why = chk.ok ? 'no_user' : chk.why;
+    if (chk.ok) { const x = await getUser(env, chk.uid); why = !x ? 'no_user' : x.banned ? 'banned' : 'old_session'; }
+    return json({ ok: true, user: null, why });
+  }
 
   // Contact reveal and view counters (no login needed).
   let m = path.match(/^\/api\/ad\/(\d+)\/(contact|view)$/);
