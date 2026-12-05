@@ -11,7 +11,7 @@ import { SUSPECT_KIND } from '../protect.js';
 import { chances, setChances, fund, addFund, sectors, decidePaid, unpin, weekSummary, winners, PRIZES, DEFAULT_CHANCES, wheelOn } from '../wheel.js';
 import { getCfg, setCfg, bumpAd, restoreAd } from '../common.js';
 import { nyGet, nySet, nyActive, nySeason } from './newyear.js';
-import { raffleAdmin, createRaffle, endRaffle, activeRaffle, unshadow } from '../raffle.js';
+import { raffleAdmin, createRaffle, endRaffle, activeRaffle, unshadow, updateRaffle } from '../raffle.js';
 
 const REASONS = ['spam', 'forbidden', 'incomplete', 'duplicate', 'rules'];
 
@@ -136,6 +136,7 @@ export async function handleAdmin(env, request, path, owner, json, fail) {
     const b = await body();
     return json(await createRaffle(env, owner.id, b));
   }
+  if (path === '/api/admin/raffle/update' && method === 'POST') return json(await updateRaffle(env, owner.id, await body()));
   if (path === '/api/admin/raffle/end' && method === 'POST') {
     const ra = await activeRaffle(env);
     if (!ra) return json({ ok: false, msg: 'Активного розіграшу немає' });

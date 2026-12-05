@@ -974,7 +974,10 @@ if (D.page === 'admin') (function () {
       var a = r.active, h = '';
       if (a) {
         h += '<div class="adm-card"><h4>🎁 ' + esc(a.title) + '</h4><p class="sm">Триває до ' + fmtTs(a.ends_at) + ' · друзів зараховано: ' + a.stats.friends + ' · учасників: ' + a.stats.people + ' · обертань: ' + a.stats.spins + '</p>' +
-          '<table class="odds"><tr><th>Приз</th><th>Усього</th><th>Залишилось</th><th>Шанс</th></tr>' + a.prizes.map(function (p) { return '<tr><td>💎 ' + p.months + ' міс.</td><td>' + p.count + '</td><td>' + p.left + '</td><td>' + p.chance + '%</td></tr>'; }).join('') + '</table>' +
+          '<table class="odds"><tr><th>Приз</th><th>Подарунків</th><th>Залишилось</th><th>Шанс, %</th></tr>' + [3, 6, 12].map(function (m) {
+            var p = a.prizes.filter(function (x) { return x.months === m; })[0] || { count: 0, left: 0, chance: 0 };
+            return '<tr><td>💎 ' + m + ' міс.</td><td><input type="text" inputmode="numeric" value="' + p.count + '" data-raf-count="' + m + '" style="width:70px"></td><td>' + p.left + '</td><td><input type="text" inputmode="decimal" value="' + p.chance + '" data-raf-chance="' + m + '" style="width:70px"></td></tr>';
+          }).join('') + '</table><div class="adm-acts"><button class="btn" type="button" id="raf-save">💾 Зберегти зміни</button></div>' +
           '<p class="sm">Колесо зараз: ' + a.sectors.map(function (s) { return esc(s.short) + ' ' + s.chance + '%'; }).join(' · ') + '</p>' +
           '<div class="adm-acts"><a class="ghost" href="/koleso#rozigrash" target="_blank">Відкрити колесо розіграшу</a><button class="ghost" type="button" id="raf-end">🏁 Завершити зараз</button></div></div>';
       } else {
@@ -984,9 +987,9 @@ if (D.page === 'admin') (function () {
           '<p><label class="sm">Назва<br><input type="text" id="raf-title" value="Розіграш Telegram Premium" style="width:100%"></label></p>' +
           '<p><label class="sm">Завершення<br><input type="datetime-local" id="raf-ends" value="' + local + '"></label></p>' +
           '<table class="odds"><tr><th>Строк</th><th>Скільки подарунків</th><th>Шанс, %</th></tr>' + [3, 6, 12].map(function (m) {
-            return '<tr><td>💎 ' + m + ' міс.</td><td><input type="number" min="0" step="1" value="0" data-raf-count="' + m + '" style="width:80px"></td><td><input type="number" min="0" max="100" step="0.1" value="0" data-raf-chance="' + m + '" style="width:80px"></td></tr>';
+            return '<tr><td>💎 ' + m + ' міс.</td><td><input type="text" inputmode="numeric" value="0" data-raf-count="' + m + '" style="width:80px"></td><td><input type="text" inputmode="decimal" value="0" data-raf-chance="' + m + '" style="width:80px"></td></tr>';
           }).join('') + '</table>' +
-          '<p class="sm">Шанс — це ймовірність, що Premium випаде за одне обертання. Решту колеса займають звичайні призи. Коли подарунки якогось строку закінчаться, його сектор зникне з колеса.</p>' +
+          '<p class="sm">Шанс — це ймовірність, що Premium випаде за одне обертання (можна з комою: 0,5). Решту колеса займають звичайні призи. Кожен Premium видно на колесі, поки є подарунки. Коли вони закінчаться, сектор зникне.</p>' +
           '<div class="adm-acts"><button class="btn" type="button" id="raf-start">🚀 Запустити розіграш</button></div></div>';
       }
       h += '<div class="adm-card"><h4>Виграші Premium</h4>' + (r.wins.length ? r.wins.map(function (w) {
@@ -1001,8 +1004,16 @@ if (D.page === 'admin') (function () {
         if (!confirm('Завершити розіграш зараз? Переможців буде оголошено в каналі.')) return;
         api('/api/admin/raffle/end', { body: {} }).then(function (x) { toast(x && x.msg ? x.msg : 'Помилка'); draw(); });
       };
+      var readPrizes = function () {
+        return [3, 6, 12].map(function (m) {
+          return { months: m, count: Number(String(document.querySelector('[data-raf-count="' + m + '"]').value).trim() || 0), chance: String(document.querySelector('[data-raf-chance="' + m + '"]').value).trim().replace(',', '.') || '0' };
+        });
+      };
+      if ($('raf-save')) $('raf-save').onclick = function () {
+        api('/api/admin/raffle/update', { body: { prizes: readPrizes() } }).then(function (x) { toast(x && x.msg ? x.msg : 'Помилка'); if (x && x.ok) draw(); });
+      };
       if ($('raf-start')) $('raf-start').onclick = function () {
-        var prizes = [3, 6, 12].map(function (m) { return { months: m, count: Number(document.querySelector('[data-raf-count="' + m + '"]').value), chance: Number(document.querySelector('[data-raf-chance="' + m + '"]').value) }; }).filter(function (p) { return p.count > 0; });
+        var prizes = readPrizes().filter(function (p) { return p.count > 0; });
         var ends = Math.floor(new Date($('raf-ends').value).getTime() / 1000);
         api('/api/admin/raffle/create', { body: { title: $('raf-title').value, ends_at: ends, prizes: prizes } }).then(function (x) { toast(x && x.msg ? x.msg : 'Помилка'); if (x && x.ok) draw(); });
       };

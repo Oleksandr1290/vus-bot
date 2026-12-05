@@ -31,10 +31,14 @@ const dateTime = (ts) => { const d = kyivDate(ts); return `${dateStr(ts)} ${p2(d
 
 // ───────────────────────────── raffle itself ─────────────────────────────
 
+// Accepts both 0.1 and 0,1.
+const num = (v) => { const n = Number(String(v == null ? '' : v).trim().replace(',', '.')); return Number.isFinite(n) ? n : 0; };
+const badNum = (v) => { const sv = String(v == null ? '' : v).trim(); return sv !== '' && !Number.isFinite(Number(sv.replace(',', '.'))); };
+
 function parsePrizes(raw) {
   let list = [];
   try { list = JSON.parse(raw || '[]'); } catch (e) { list = []; }
-  return list.filter((p) => RAF_MONTHS.includes(Number(p.months))).map((p) => ({ months: Number(p.months), count: Math.max(0, Math.floor(Number(p.count) || 0)), chance: Math.max(0, Math.min(100, Number(p.chance) || 0)) }));
+  return list.filter((p) => RAF_MONTHS.includes(Number(p.months))).map((p) => ({ months: Number(p.months), count: Math.max(0, Math.floor(num(p.count))), chance: Math.max(0, Math.min(100, num(p.chance))) }));
 }
 
 export async function activeRaffle(env) {
@@ -61,9 +65,8 @@ export async function raffleSectors(env, raffle) {
   const list = [];
   let premTotal = 0;
   for (const p of prizes) {
-    if (!p.left || !p.chance) continue;
-    const w = Math.min(p.chance, 100 - premTotal);
-    if (w <= 0) continue;
+    if (!p.left) continue;   // shown while gifts are left, even at 0%: the odds table says the real chance
+    const w = Math.max(0, Math.min(p.chance, 100 - premTotal));
     premTotal += w;
     list.push({ key: rafKey(p.months), w, label: RAF_LABEL(p.months), short: RAF_SHORT(p.months) });
   }
@@ -73,14 +76,14 @@ export async function raffleSectors(env, raffle) {
   const rest = Math.max(0, 100 - premTotal);
   for (const k of normal) if (rest > 0) list.push({ key: k, w: (c[k] / nTotal) * rest, label: PRIZES[k].ua, short: PRIZES[k].short });
   const total = list.reduce((s, x) => s + x.w, 0) || 1;
-  return list.map((x) => ({ ...x, chance: Math.round((x.w / total) * 1000) / 10 }));
+  return list.map((x) => ({ ...x, chance: Math.round((x.w / total) * 10000) / 100 }));
 }
 
 export async function createRaffle(env, by, input) {
   if (await activeRaffle(env)) return { ok: false, msg: 'Уже є активний розіграш. Спочатку завершіть його.' };
   const title = String(input.title || '').trim().slice(0, 80) || 'Розіграш Telegram Premium';
   const raw = Array.isArray(input.prizes) ? input.prizes : [];
-  if (raw.some((p) => !Number.isFinite(Number(p.chance)) || Number(p.chance) < 0 || Number(p.chance) > 100)) return { ok: false, msg: 'Шанс кожного призу має бути від 0 до 100%.' };
+  if (raw.some((p) => badNum(p.chance) || num(p.chance) < 0 || num(p.chance) > 100)) return { ok: false, msg: 'Шанс кожного призу має бути від 0 до 100%.' };
   const prizes = parsePrizes(JSON.stringify(input.prizes || [])).filter((p) => p.count > 0);
   if (!prizes.length) return { ok: false, msg: 'Додайте хоча б один приз: строк, кількість і шанс.' };
   const merged = {};
@@ -96,6 +99,25 @@ export async function createRaffle(env, by, input) {
     .bind(title, JSON.stringify(list), now(), Math.floor(ends), by).run();
   await logAction(env, by, 'raffle_start', null, `${title}: ${list.map((p) => `${p.count}×${p.months} міс. (${p.chance}%)`).join(', ')}`);
   return { ok: true, id: r.meta.last_row_id, msg: 'Розіграш запущено' };
+}
+
+// Change gifts and chances of the running raffle without ending it.
+export async function updateRaffle(env, by, input) {
+  const ra = await activeRaffle(env);
+  if (!ra) return { ok: false, msg: 'Активного розіграшу немає' };
+  const raw = Array.isArray(input.prizes) ? input.prizes : [];
+  if (raw.some((p) => badNum(p.chance) || num(p.chance) < 0 || num(p.chance) > 100)) return { ok: false, msg: 'Шанс кожного призу має бути від 0 до 100%.' };
+  const list = parsePrizes(JSON.stringify(raw));
+  if (list.reduce((s, p) => s + p.chance, 0) > 100) return { ok: false, msg: 'Сума шансів Premium не може бути більшою за 100%.' };
+  for (const p of list) {
+    const used = await env.DB.prepare("SELECT COUNT(*) AS n FROM raffle_wins WHERE raffle_id = ? AND months = ? AND status IN ('review','confirmed','paid')").bind(ra.id, p.months).first();
+    if (p.count < used.n) return { ok: false, msg: `Premium на ${p.months} міс. уже виграли ${used.n} раз(и): кількість не може бути меншою.` };
+  }
+  const keep = list.filter((p) => p.count > 0);
+  if (!keep.length) return { ok: false, msg: 'Залиште хоча б один приз.' };
+  await env.DB.prepare('UPDATE raffles SET prizes = ? WHERE id = ?').bind(JSON.stringify(keep), ra.id).run();
+  await logAction(env, by, 'raffle_edit', null, keep.map((p) => `${p.count}×${p.months} міс. (${p.chance}%)`).join(', '));
+  return { ok: true, msg: 'Збережено' };
 }
 
 export async function endRaffle(env, id, by) {
