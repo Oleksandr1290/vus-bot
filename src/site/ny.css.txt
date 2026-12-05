@@ -75,4 +75,14 @@ body.ny-d-caps .ad:nth-child(2n)::after{background-position:-47px 0}
 body.ny-d-caps .ad:nth-child(3n)::after{background-position:-83px 0}
 body.ny-d-caps :is(.ad,.note,.letter)::before{z-index:2}
 
-@media (prefers-reduced-motion:reduce){.ny-glow,.ny-glass{animation:none}.ny-glow{opacity:.7}}
+/* --- Santa hat on the logo --- */
+.santa{display:none}
+body.ny-d-hat .brand b span:first-child{position:relative}
+body.ny-d-hat .santa{display:block;position:absolute;left:-.26em;top:-.5em;width:1.12em;height:.9em;pointer-events:none;overflow:visible;
+  transform:rotate(-9deg);transform-origin:40% 75%;filter:drop-shadow(0 .03em .025em rgba(0,0,0,.28));animation:nyHatOn .7s .45s cubic-bezier(.2,.9,.3,1.3) both}
+.santa .tip{transform-origin:38px 62px;transform-box:view-box;animation:nySway 5s ease-in-out infinite}
+@keyframes nySway{0%,100%{transform:rotate(0)}50%{transform:rotate(4deg)}}
+@keyframes nyHatOn{from{opacity:0;transform:translateY(-.5em) rotate(-24deg)}to{opacity:1;transform:rotate(-9deg)}}
+body.ny-night .me,body.ny-night .brand b span{color:#fff}
+
+@media (prefers-reduced-motion:reduce){.ny-glow,.ny-glass,.santa,.santa .tip{animation:none!important}.ny-glow{opacity:.7}}

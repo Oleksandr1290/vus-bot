@@ -912,7 +912,8 @@ if (D.page === 'admin') (function () {
         tick('snow', '❄️ Сніг', 'Падає по всьому сайту, не заважає натискати кнопки.') +
         tick('garland', '💡 Гірлянда', 'Висить під шапкою сайту, лампочки по черзі світяться.') +
         tick('tree', '🎄 Ялинка з вогників', 'На головній сторінці: синя і жовта спіралі та зірка.') +
-        tick('caps', '🧣 Сніг на оголошеннях', 'Снігові шапки на верхніх краях оголошень.') + '</div>' +
+        tick('caps', '🧣 Сніг на оголошеннях', 'Снігові шапки на верхніх краях оголошень.') +
+        tick('hat', '🎅 Шапка на логотипі', 'Червона шапка з помпоном на букві «В» у шапці сайту.') + '</div>' +
         '<div class="adm-acts"><a class="ghost" href="/" target="_blank">Відкрити сайт і подивитися</a></div>';
       var save = function (patch, msg) { api('/api/admin/newyear', { body: patch }).then(function (x) { toast(x && x.ok ? (msg || x.msg) : 'Помилка'); draw(); }); };
       [].forEach.call(body.querySelectorAll('[data-ny-mode]'), function (x) { x.onclick = function () { save({ mode: x.getAttribute('data-ny-mode') }); }; });

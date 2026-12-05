@@ -153,6 +153,19 @@
     document.addEventListener('visibilitychange', check);
     (window.nyTreeChecks = window.nyTreeChecks || []).push(check);
   }
+  /* ---------- SANTA HAT on the ВУС logo ---------- */
+  (function () {
+    var b = document.querySelector('.brand b span'); if (!b || b.querySelector('.santa')) return; // the letter «В»
+    var NS = 'http://www.w3.org/2000/svg';
+    var d = document.createElementNS(NS, 'svg'); d.setAttribute('width', '0'); d.setAttribute('height', '0'); d.setAttribute('aria-hidden', 'true');
+    d.style.position = 'absolute';
+    d.innerHTML = '<defs><linearGradient id="hatRed" x1="0" y1="0" x2="1" y2="1"> <stop offset="0" stop-color="#F0444A"/><stop offset=".55" stop-color="#C81E2B"/><stop offset="1" stop-color="#8E0F1B"/> </linearGradient> <linearGradient id="hatShade" x1="0" y1="0" x2="1" y2="0"> <stop offset="0" stop-color="#5E0710" stop-opacity="0"/><stop offset="1" stop-color="#5E0710" stop-opacity=".55"/> </linearGradient> <radialGradient id="fur" cx="40%" cy="30%" r="80%"> <stop offset="0" stop-color="#FFFFFF"/><stop offset=".6" stop-color="#F1F4F8"/><stop offset="1" stop-color="#C9D3DF"/> </radialGradient> <filter id="fluffy" x="-20%" y="-30%" width="140%" height="160%"> <feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="4" result="n"/> <feDisplacementMap in="SourceGraphic" in2="n" scale="4.5" xChannelSelector="R" yChannelSelector="G"/> </filter> <filter id="cloth" x="-10%" y="-10%" width="120%" height="120%"> <feTurbulence type="fractalNoise" baseFrequency="2.2" numOctaves="1" seed="2" result="t"/> <feColorMatrix in="t" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .10 0" result="tt"/> <feComposite in="tt" in2="SourceGraphic" operator="in" result="tx"/> <feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="tx"/></feMerge> </filter> <symbol id="santaHat" viewBox="0 0 120 96">  <g class="tip"> <g filter="url(#cloth)"> <path d="M16 70 C18 44 34 20 60 12 C78 7 96 12 104 26 C108 33 108 44 103 52 C101 40 94 31 84 30 C74 30 70 40 72 56 L74 70 Z" fill="url(#hatRed)"/>  <path d="M84 30 C94 31 101 40 103 52 C100 47 95 43 89 43 C82 43 78 50 78 60 L74 70 L72 56 C70 40 74 30 84 30Z" fill="url(#hatShade)"/>  <path d="M26 60 C30 42 42 27 60 20 C50 30 40 44 34 62Z" fill="#fff" opacity=".18"/> <path d="M62 16 C74 13 86 14 94 20" stroke="#fff" stroke-opacity=".22" stroke-width="2.4" fill="none" stroke-linecap="round"/> </g>  <g filter="url(#fluffy)"> <circle cx="103" cy="58" r="10.5" fill="url(#fur)"/> </g> <circle cx="100" cy="54.5" r="3.2" fill="#fff" opacity=".9"/> </g>  <g filter="url(#fluffy)"> <path d="M8 70 C8 63 13 60 20 61 C40 64 60 64 80 60 C87 59 92 62 92 69 C92 77 87 80 80 80 C60 83 40 83 20 80 C13 79 8 77 8 70Z" fill="url(#fur)"/> </g> <path d="M18 66 C38 69 58 69 78 65" stroke="#fff" stroke-width="2.6" stroke-linecap="round" fill="none" opacity=".9"/> <path d="M16 77 C38 80 60 80 82 76" stroke="#AEBBCB" stroke-width="2" stroke-linecap="round" fill="none" opacity=".55"/> </symbol></defs>';
+    document.body.appendChild(d);
+    var h = document.createElementNS(NS, 'svg'); h.setAttribute('class', 'santa'); h.setAttribute('viewBox', '0 0 120 96'); h.setAttribute('aria-hidden', 'true');
+    h.innerHTML = '<use href="#santaHat"/>';
+    b.insertBefore(h, b.firstChild);
+  })();
+
   tree(document.querySelector('.board'));
   tree(document.querySelector('.why'));
   (window.nyTreeChecks || []).forEach(function (f) { f(); });

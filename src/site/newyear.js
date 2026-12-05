@@ -5,8 +5,8 @@ import { getSetting, setSetting } from '../common.js';
 
 const KEY = 'cfg_newyear';
 export const NY_BGS = ['frost', 'night', 'warm', 'none'];
-export const NY_DECOS = ['snow', 'garland', 'tree', 'caps'];
-export const NY_DEFAULT = { mode: 'auto', bg: 'night', snow: true, garland: true, tree: true, caps: true };
+export const NY_DECOS = ['snow', 'garland', 'tree', 'caps', 'hat'];
+export const NY_DEFAULT = { mode: 'auto', bg: 'night', snow: true, garland: true, tree: true, caps: true, hat: true };
 
 export async function nyGet(env) {
   let s = {};
