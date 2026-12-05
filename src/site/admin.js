@@ -10,6 +10,7 @@ import { publicAd, memberCounts } from './data.js';
 import { SUSPECT_KIND } from '../protect.js';
 import { chances, setChances, fund, addFund, sectors, decidePaid, unpin, weekSummary, winners, PRIZES, DEFAULT_CHANCES, wheelOn } from '../wheel.js';
 import { getCfg, setCfg } from '../common.js';
+import { nyGet, nySet, nyActive, nySeason } from './newyear.js';
 
 const REASONS = ['spam', 'forbidden', 'incomplete', 'duplicate', 'rules'];
 
@@ -126,6 +127,15 @@ export async function handleAdmin(env, request, path, owner, json, fail) {
     if (c.status === 'active') await unpin(env, c, 'власник відкріпив');
     else await env.DB.prepare("UPDATE wheel_coupons SET status = 'new', ad_id = NULL WHERE id = ?").bind(c.id).run();
     return json({ ok: true, msg: 'Відкріплено' });
+  }
+
+  if (path === '/api/admin/newyear') {
+    if (method === 'POST') {
+      const s = await nySet(env, await body());
+      return json({ ok: true, settings: s, active: nyActive(s), season: nySeason(), msg: 'Збережено' });
+    }
+    const s = await nyGet(env);
+    return json({ ok: true, settings: s, active: nyActive(s), season: nySeason() });
   }
 
   if (path === '/api/admin/suspects') {

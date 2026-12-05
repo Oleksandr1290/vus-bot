@@ -507,3 +507,6 @@
   .bl-wait a{color:var(--ink);font-weight:600}
   .spin{width:16px;height:16px;border-radius:50%;border:2.5px solid rgba(42,171,238,.3);border-top-color:#2AABEE;animation:spin .8s linear infinite}
   @keyframes spin{to{transform:rotate(360deg)}}
+
+  /* адмінка: новорічне оформлення */
+  .ny-seg .ghost[aria-pressed="true"]{background:var(--ink);color:var(--paper)}

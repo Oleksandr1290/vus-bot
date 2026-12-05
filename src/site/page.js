@@ -6,7 +6,7 @@ import { tt } from './i18n.js';
 import { DOCS } from './docs.js';
 import { CURRENCY, cityLatin, slug } from './data.js';
 
-export const ASSET_VERSION = '19';
+export const ASSET_VERSION = '20';
 
 const catName = (lang, key) => { const c = categoryByKey(key); return c ? (c[lang] || c.ua).replace(/^\S+\s/, '') : key; };
 const subName = (lang, cat, sub) => { const s = subcatByKey(cat, sub); return s ? (s[lang] || s.ua) : ''; };
@@ -389,6 +389,7 @@ export function adminPage(env, { lang, adId = null, tab = null }) {
       <button type="button" data-admtab="reports" aria-pressed="false">Скарги <em id="adm-n-reports"></em></button>
       <button type="button" data-admtab="suspects" aria-pressed="false">Підозрілі <em id="adm-n-suspects"></em></button>
       <button type="button" data-admtab="wheel" aria-pressed="false">🎡 Колесо</button>
+      <button type="button" data-admtab="newyear" aria-pressed="false">🎄 Новий рік</button>
       <button type="button" data-admtab="find" aria-pressed="false">Пошук за номером</button>
       <button type="button" data-admtab="stats" aria-pressed="false">Статистика</button>
     </div>

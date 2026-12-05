@@ -1,0 +1,160 @@
+// ВУС · новорічні прикраси. Сервер додає класи до <body>; цей скрипт малює сніг, гірлянду і ялинку.
+(function () {
+  var B = document.body.classList;
+  if (!B.contains('ny-on')) return;
+  if (!document.querySelector('.ny-bg')) { var bg = document.createElement('div'); bg.className = 'ny-bg'; bg.setAttribute('aria-hidden', 'true'); document.body.insertBefore(bg, document.body.firstChild); }
+  var calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+  /* ---------- SNOW: three depths, soft near flakes, slow wind ---------- */
+  (function () {
+    var c = document.createElement('canvas'); c.id = 'ny-snow'; c.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(c);
+    var x = c.getContext('2d'), W = 0, H = 0, flakes = [], t = 0, run = false;
+    // pre-rendered soft flake sprite
+    var sp = document.createElement('canvas'); sp.width = sp.height = 64;
+    var s = sp.getContext('2d'), g = s.createRadialGradient(32, 32, 0, 32, 32, 22);
+    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.35, 'rgba(255,255,255,.9)');
+    g.addColorStop(.7, 'rgba(255,255,255,.25)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    var sh = s.createRadialGradient(32, 34, 0, 32, 34, 30);
+    sh.addColorStop(0, 'rgba(60,85,120,.32)'); sh.addColorStop(.55, 'rgba(60,85,120,.14)'); sh.addColorStop(1, 'rgba(60,85,120,0)');
+    s.fillStyle = sh; s.fillRect(0, 0, 64, 64);
+    s.fillStyle = g; s.beginPath(); s.arc(32, 32, 22, 0, 7); s.fill();
+    var LAYERS = [ // far, middle, near
+      { n: .00011, r: [1.2, 2.2], v: [.25, .45], a: [.55, .8], sway: 8 },
+      { n: .00006, r: [2.4, 3.6], v: [.5, .8], a: [.7, .95], sway: 16 },
+      { n: .000016, r: [5, 8], v: [.9, 1.4], a: [.35, .6], sway: 28 }];
+    function rnd(a) { return a[0] + Math.random() * (a[1] - a[0]); }
+    function size() {
+      W = innerWidth; H = innerHeight; c.width = W * DPR; c.height = H * DPR;
+      flakes = [];
+      LAYERS.forEach(function (L, li) {
+        var n = Math.round(W * H * L.n); if (W < 600) n = Math.round(n * .8);
+        for (var i = 0; i < n; i++) flakes.push({ l: li, x: Math.random() * W, y: Math.random() * H, r: rnd(L.r), v: rnd(L.v), a: rnd(L.a), p: Math.random() * 6.28, f: .4 + Math.random() * .8, sway: L.sway });
+      });
+    }
+    function frame() {
+      if (!run) return;
+      t += 1 / 60;
+      var wind = Math.sin(t * .13) * .35 + Math.sin(t * .041) * .25; // slow gusts
+      x.setTransform(DPR, 0, 0, DPR, 0, 0); x.clearRect(0, 0, W, H);
+      for (var i = 0; i < flakes.length; i++) {
+        var f = flakes[i];
+        if (!calm) {
+          f.y += f.v * (f.l === 2 ? 1 : .8);
+          f.x += wind * (f.l + 1) * .35;
+          if (f.y > H + 12) { f.y = -12; f.x = Math.random() * W; }
+          if (f.x > W + 12) f.x = -12; else if (f.x < -12) f.x = W + 12;
+        }
+        var dx = Math.sin(t * f.f + f.p) * f.sway * .1;
+        var d = f.r * 2 * (f.l === 2 ? 1.6 : 1.25);
+        x.globalAlpha = f.a;
+        x.drawImage(sp, f.x + dx - d / 2, f.y - d / 2, d, d);
+      }
+      x.globalAlpha = 1;
+      if (!calm) requestAnimationFrame(frame);
+    }
+    function start() { if (run) return; run = true; frame(); }
+    function stop() { run = false; }
+    addEventListener('resize', function () { size(); if (calm) { run = true; frame(); run = false; } });
+    document.addEventListener('visibilitychange', function () { document.hidden ? stop() : (document.body.classList.contains('ny-d-snow') && start()); });
+    window.nySnow = function (on) { if (on) { size(); start(); if (calm) run = false; } else { stop(); x.clearRect(0, 0, c.width, c.height); } };
+  })();
+
+  /* ---------- GARLAND: glass bulbs on a twisted green wire ---------- */
+  (function () {
+    var top = document.querySelector('.top'); if (!top) return;
+    var box = document.createElement('div'); box.id = 'ny-garland'; box.setAttribute('aria-hidden', 'true');
+    top.appendChild(box);
+    var COLORS = [['#FFD84A', '#FFB300'], ['#5B9BFF', '#1F5FD6'], ['#FFF3D1', '#FFC86B'], ['#FF8A3D', '#E0561B'], ['#7EE0A1', '#20A35A']];
+    function draw() {
+      var W = box.clientWidth || innerWidth, span = W < 600 ? 72 : 96, spans = Math.max(3, Math.round(W / span)), sw = W / spans;
+      var NS = 'http://www.w3.org/2000/svg', h = '';
+      h += '<svg xmlns="' + NS + '" viewBox="0 0 ' + W + ' 46" preserveAspectRatio="none"><defs>';
+      COLORS.forEach(function (c, i) {
+        h += '<radialGradient id="nyb' + i + '" cx="38%" cy="32%" r="75%"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".25" stop-color="' + c[0] + '"/><stop offset="1" stop-color="' + c[1] + '"/></radialGradient>' +
+          '<radialGradient id="nyg' + i + '"><stop offset="0" stop-color="' + c[0] + '" stop-opacity=".85"/><stop offset=".45" stop-color="' + c[0] + '" stop-opacity=".35"/><stop offset="1" stop-color="' + c[0] + '" stop-opacity="0"/></radialGradient>';
+      });
+      h += '</defs>';
+      // two wires, slightly out of phase, so it looks twisted
+      var w1 = 'M0 4', w2 = 'M0 5';
+      for (var i = 0; i < spans; i++) {
+        var a = i * sw, b = a + sw;
+        w1 += ' C' + (a + sw * .3) + ' 22,' + (b - sw * .3) + ' 22,' + b + ' 4';
+        w2 += ' C' + (a + sw * .28) + ' 24,' + (b - sw * .32) + ' 20,' + b + ' 5';
+      }
+      h += '<path d="' + w2 + '" fill="none" stroke="#163B2A" stroke-width="1.4" opacity=".75"/><path d="' + w1 + '" fill="none" stroke="#1F4D37" stroke-width="1.6"/>';
+      // bulbs: two per span, sitting on the curve
+      var k = 0;
+      for (var j = 0; j < spans; j++) {
+        [.33, .72].forEach(function (u) {
+          var X = j * sw + u * sw, mt = 1 - u, Y = mt * mt * mt * 4 + 3 * mt * mt * u * 22 + 3 * mt * u * u * 22 + u * u * u * 4;
+          var ang = (u - .5) * 34, ci = k % COLORS.length, delay = -((k * .55) % 4.8).toFixed(2);
+          h += '<g transform="translate(' + X.toFixed(1) + ' ' + Y.toFixed(1) + ') rotate(' + ang.toFixed(1) + ')">' +
+            '<circle class="ny-glow" cx="0" cy="13" r="15" fill="url(#nyg' + ci + ')" style="animation-delay:' + delay + 's"/>' +
+            '<rect x="-3" y="-1" width="6" height="6" rx="1.2" fill="#1F4D37"/><rect x="-3" y="3.2" width="6" height="1" fill="#0F2A1D" opacity=".6"/>' +
+            '<path class="ny-glass" style="animation-delay:' + delay + 's" d="M-3.6 5 C-6.5 9 -6.2 15 -3.2 19.5 C-1.6 22 1.6 22 3.2 19.5 C6.2 15 6.5 9 3.6 5 Z" fill="url(#nyb' + ci + ')"/>' +
+            '<path d="M-2.2 8 C-3.6 10.5 -3.6 13.5 -2.6 15.5" stroke="#fff" stroke-width="1.1" stroke-linecap="round" fill="none" opacity=".7"/></g>';
+          k++;
+        });
+      }
+      box.innerHTML = h + '</svg>';
+    }
+    draw(); var rt; addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(draw, 150); });
+  })();
+
+  /* ---------- TREE OF LIGHTS: blue and yellow spirals, glowing star ---------- */
+  function tree(host) {
+    if (!host) return;
+    var c = document.createElement('canvas'); c.className = 'ny-tree'; c.setAttribute('aria-hidden', 'true');
+    host.appendChild(c);
+    var x = c.getContext('2d'), W, H, t = 0, run = false, pts = [];
+    var N = 170, spr = [];
+    [[70, 135, 255], [255, 200, 40]].forEach(function (c) {
+      var k = document.createElement('canvas'); k.width = k.height = 64; var q = k.getContext('2d');
+      var gg = q.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gg.addColorStop(0, 'rgba(255,255,255,1)'); gg.addColorStop(.12, 'rgba(' + c + ',1)');
+      gg.addColorStop(.3, 'rgba(' + c + ',.55)'); gg.addColorStop(.6, 'rgba(' + c + ',.14)'); gg.addColorStop(1, 'rgba(' + c + ',0)');
+      q.fillStyle = gg; q.fillRect(0, 0, 64, 64); spr.push(k);
+    });
+    for (var i = 0; i < N; i++) pts.push({ u: i / N, s: i % 2, tw: Math.random() * 6.28, sp: 1.5 + Math.random() * 2.5 });
+    function size() { W = c.clientWidth; H = c.clientHeight; c.width = W * DPR; c.height = H * DPR; }
+    function star(cx, cy, R, glow) {
+      x.save(); x.translate(cx, cy);
+      var g = x.createRadialGradient(0, 0, 0, 0, 0, R * 3.2);
+      g.addColorStop(0, 'rgba(255,216,74,' + (.55 * glow) + ')'); g.addColorStop(1, 'rgba(255,216,74,0)');
+      x.fillStyle = g; x.beginPath(); x.arc(0, 0, R * 3.2, 0, 7); x.fill();
+      x.rotate(Math.sin(t * .6) * .12);
+      x.beginPath();
+      for (var k = 0; k < 10; k++) { var r = k % 2 ? R * .45 : R, a = -Math.PI / 2 + k * Math.PI / 5; x.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+      x.closePath(); var sg = x.createLinearGradient(0, -R, 0, R); sg.addColorStop(0, '#FFF3B0'); sg.addColorStop(1, '#FFC21A');
+      x.fillStyle = sg; x.shadowColor = 'rgba(255,200,40,.9)'; x.shadowBlur = 10 * glow; x.fill(); x.restore();
+    }
+    function frame() {
+      if (!run) return;
+      t += 1 / 60; x.setTransform(DPR, 0, 0, DPR, 0, 0); x.clearRect(0, 0, W, H);
+      var cx = W / 2, top = H * .13, bot = H * .97, R = W * .42, turns = 5, rot = calm ? 0 : t * .55;
+      var list = pts.map(function (p) {
+        var y = top + (bot - top) * p.u, r = R * Math.pow(p.u, .95), a = p.u * turns * 6.283 + rot + p.s * Math.PI;
+        return { p: p, X: cx + Math.cos(a) * r, Y: y + Math.sin(a) * r * .18, z: Math.sin(a) };
+      }).sort(function (a, b) { return a.z - b.z; });
+      list.forEach(function (q) {
+        var front = (q.z + 1) / 2, tw = calm ? 1 : .65 + .35 * Math.sin(t * q.p.sp + q.p.tw);
+        var d = (7 + front * 11) * (W / 150), al = (.5 + front * .5) * tw;
+        x.globalAlpha = al; x.drawImage(spr[q.p.s], q.X - d / 2, q.Y - d / 2, d, d);
+      });
+      x.globalAlpha = 1;
+      star(cx, top - H * .02, W * .085, calm ? 1 : .75 + .25 * Math.sin(t * 2));
+      if (!calm) requestAnimationFrame(frame);
+    }
+    function vis() { return document.body.classList.contains('ny-d-tree') && c.offsetParent !== null && !document.hidden; }
+    function check() { if (vis()) { if (!run) { size(); run = true; frame(); if (calm) run = false; } } else run = false; }
+    addEventListener('resize', function () { size(); check(); });
+    document.addEventListener('visibilitychange', check);
+    (window.nyTreeChecks = window.nyTreeChecks || []).push(check);
+  }
+  tree(document.querySelector('.board'));
+  tree(document.querySelector('.why'));
+  (window.nyTreeChecks || []).forEach(function (f) { f(); });
+  if (B.contains('ny-d-snow')) window.nySnow(true);
+})();

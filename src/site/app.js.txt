@@ -897,6 +897,28 @@ if (D.page === 'admin') (function () {
         api('/api/admin/wheel/fund', { body: { delta: Number($('wh-delta').value), reason: $('wh-reason').value } }).then(function (x) { toast(x && x.ok ? x.msg : 'Вкажіть число'); draw(); });
       };
     });
+    if (tab === 'newyear') api('/api/admin/newyear').then(function (r) {
+      if (!r || !r.ok) return denied();
+      var s = r.settings;
+      var seg = function (name, val, label) { return '<button type="button" class="ghost" data-ny-' + name + '="' + val + '" aria-pressed="' + (s[name] === val) + '">' + label + '</button>'; };
+      var tick = function (k, label, hint) { return '<label class="tick"><input type="checkbox" data-ny-deco="' + k + '"' + (s[k] ? ' checked' : '') + '> ' + label + '</label><p class="sm" style="margin:0 0 10px 28px">' + hint + '</p>'; };
+      var status = r.active ? '✅ Зараз оформлення <b>показується</b> на сайті.' : '⏸ Зараз оформлення <b>не показується</b>.';
+      if (s.mode === 'auto') status += ' Режим «Автоматично»: з 1 грудня по 14 січня' + (r.season ? ' (зараз сезон).' : ' (зараз не сезон).');
+      body.innerHTML =
+        '<div class="adm-card"><h4>🎄 Новорічне оформлення сайту</h4><p class="sm">' + status + '</p>' +
+        '<p class="sm" style="margin-top:12px"><b>Коли показувати</b></p><div class="adm-acts ny-seg">' + seg('mode', 'auto', '🗓 Автоматично') + seg('mode', 'on', '✅ Завжди') + seg('mode', 'off', '⛔ Вимкнено') + '</div></div>' +
+        '<div class="adm-card"><h4>Фон</h4><div class="adm-acts ny-seg">' + seg('bg', 'night', '🌌 Зимова ніч') + seg('bg', 'frost', '❄️ Морозний') + seg('bg', 'warm', '✨ Теплі вогні') + seg('bg', 'none', 'Як зазвичай') + '</div></div>' +
+        '<div class="adm-card"><h4>Прикраси</h4>' +
+        tick('snow', '❄️ Сніг', 'Падає по всьому сайту, не заважає натискати кнопки.') +
+        tick('garland', '💡 Гірлянда', 'Висить під шапкою сайту, лампочки по черзі світяться.') +
+        tick('tree', '🎄 Ялинка з вогників', 'На головній сторінці: синя і жовта спіралі та зірка.') +
+        tick('caps', '🧣 Сніг на оголошеннях', 'Снігові шапки на верхніх краях оголошень.') + '</div>' +
+        '<div class="adm-acts"><a class="ghost" href="/" target="_blank">Відкрити сайт і подивитися</a></div>';
+      var save = function (patch, msg) { api('/api/admin/newyear', { body: patch }).then(function (x) { toast(x && x.ok ? (msg || x.msg) : 'Помилка'); draw(); }); };
+      [].forEach.call(body.querySelectorAll('[data-ny-mode]'), function (x) { x.onclick = function () { save({ mode: x.getAttribute('data-ny-mode') }); }; });
+      [].forEach.call(body.querySelectorAll('[data-ny-bg]'), function (x) { x.onclick = function () { save({ bg: x.getAttribute('data-ny-bg') }); }; });
+      [].forEach.call(body.querySelectorAll('[data-ny-deco]'), function (x) { x.onchange = function () { var p = {}; p[x.getAttribute('data-ny-deco')] = x.checked; save(p); }; });
+    });
     if (tab === 'suspects') api('/api/admin/suspects').then(function (r) {
       if (!r || !r.ok) return denied();
       var person = function (p) { return who(p) + (p.ads ? ' · активних оголошень: ' + p.ads : ''); };

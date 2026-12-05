@@ -7,8 +7,11 @@ import { activeAds, oneAd, publicAd, fxRates, memberCounts, weekCounts, popularC
 import { homePage, adPage, docPage, sitemap, adminPage, wheelPage, authorPage, mapPage, ASSET_VERSION } from './page.js';
 import { SITE_T } from './i18n.js';
 import { curators } from '../team.js';
+import { nyGet, nyActive, nyInject } from './newyear.js';
 import APP_CSS from './app.css.txt';
 import APP_JS from './app.js.txt';
+import NY_CSS from './ny.css.txt';
+import NY_JS from './ny.js.txt';
 
 const LANGS = ['ua', 'en']; // Russian removed from the website (owner's decision)
 
@@ -75,6 +78,12 @@ export async function handleSite(request, env, ctx) {
       headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'public, max-age=31536000, immutable' },
     });
   }
+  if (path === '/assets/ny.css') {
+    return new Response(NY_CSS, { headers: { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'public, max-age=31536000, immutable' } });
+  }
+  if (path === '/assets/ny.js') {
+    return new Response(NY_JS, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'public, max-age=31536000, immutable' } });
+  }
   if (path.startsWith('/img/')) return photo(env, request, path.slice(5), ctx);
   if (path === '/robots.txt') {
     return new Response(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\nSitemap: ${env.SITE_URL || ''}/sitemap.xml\n`, { headers: { 'content-type': 'text/plain' } });
@@ -82,29 +91,33 @@ export async function handleSite(request, env, ctx) {
 
   const lang = langOf(request, url);
   const donate = await donateInfo(env);
+  // 🎄 New Year decoration (admin panel → «🎄 Новий рік»); never on the admin page itself.
+  let ny = null;
+  try { const s = await nyGet(env); if (nyActive(s)) ny = s; } catch (e) { ny = null; }
+  const page = (body, status) => html(ny ? nyInject(body, ny, ASSET_VERSION) : body, status);
 
   if (path === '/sitemap.xml') {
     const ads = await activeAds(env, 2000);
     return new Response(sitemap(env, ads, popularCombos(ads, 200).concat(subCombos(ads))), { headers: { 'content-type': 'application/xml; charset=utf-8' } });
   }
-  if (path === '/rules' || path === '/privacy') return html(docPage(env, { lang, kind: path.slice(1), donate }));
-  if (path === '/map') return html(mapPage(env, { lang, ads: await activeAds(env), donate }));
+  if (path === '/rules' || path === '/privacy') return page(docPage(env, { lang, kind: path.slice(1), donate }));
+  if (path === '/map') return page(mapPage(env, { lang, ads: await activeAds(env), donate }));
   const am = path.match(/^\/author\/([0-9a-f]{10})$/);
   if (am) {
     const author = await authorByPid(env, am[1]);
-    if (!author) return html(adPage(env, { lang, ad: null, donate }), 404);
+    if (!author) return page(adPage(env, { lang, ad: null, donate }), 404);
     author.photo = await refreshPhoto(env, author._u, null).catch(() => author.photo); // from Telegram, at most once a day
     const ads = await activeAds(env, 100, am[1]);
-    return html(authorPage(env, { lang, author, ads, fx: await fxRates(env), donate }));
+    return page(authorPage(env, { lang, author, ads, fx: await fxRates(env), donate }));
   }
 
-  if (path === '/koleso') return html(wheelPage(env, { lang, donate }));
+  if (path === '/koleso') return page(wheelPage(env, { lang, donate }));
 
   if (path === '/admin') {
     const u = await currentUser(env, request);
-    if (!u || !u.isOwner) return html(adPage(env, { lang, ad: null, donate }), 404);
+    if (!u || !u.isOwner) return page(adPage(env, { lang, ad: null, donate }), 404);
     const adId = Number(url.searchParams.get('ad')) || null;
-    const tab = ['queue', 'reports', 'suspects', 'wheel', 'find', 'stats'].includes(url.searchParams.get('tab')) ? url.searchParams.get('tab') : null;
+    const tab = ['queue', 'reports', 'suspects', 'wheel', 'newyear', 'find', 'stats'].includes(url.searchParams.get('tab')) ? url.searchParams.get('tab') : null;
     return html(adminPage(env, { lang, adId, tab }));
   }
 
@@ -113,12 +126,12 @@ export async function handleSite(request, env, ctx) {
     const raw = await oneAd(env, m[1]);
     const live = raw && raw.status === 'published' && raw.on_site && (!raw.expires_at || raw.expires_at > Math.floor(Date.now() / 1000));
     const fx = await fxRates(env);
-    if (!live) return html(adPage(env, { lang, ad: null, donate }), 404);
+    if (!live) return page(adPage(env, { lang, ad: null, donate }), 404);
     const ad = publicAd(raw, raw.inv || 0);
     const all = await activeAds(env, 300);
     const similar = all.filter((a) => a.id !== ad.id && (a.cat === ad.cat || a.city === ad.city)).slice(0, 5);
     await logEvent(env, 'site_view', null, 'ad');
-    return html(adPage(env, { lang, ad, raw, fx, similar, donate }));
+    return page(adPage(env, { lang, ad, raw, fx, similar, donate }));
   }
 
   let preset = null;
@@ -127,13 +140,13 @@ export async function handleSite(request, env, ctx) {
     preset = parseLanding(m[1].split('/'));
     preset.path = path;
   } else if (path !== '/') {
-    return html(adPage(env, { lang, ad: null, donate }), 404);
+    return page(adPage(env, { lang, ad: null, donate }), 404);
   }
 
   const [ads, fx, counts, week] = await Promise.all([activeAds(env), fxRates(env), memberCounts(env), weekCounts(env)]);
   await logEvent(env, 'site_view', null, preset ? 'landing' : 'home');
   const cur = preset && (preset.city || preset.country) ? await curators(env) : [];
-  return html(homePage(env, { lang, ads, fx, counts, week, popular: popularCombos(ads), preset, donate, curators: cur }));
+  return page(homePage(env, { lang, ads, fx, counts, week, popular: popularCombos(ads), preset, donate, curators: cur }));
 }
 
 export { ASSET_VERSION };
