@@ -12,6 +12,8 @@ import { createReport } from '../staff.js';
 import { verifyTelegramLogin, makeSessionCookie, clearSessionCookie, sessionUserId, sessionCheck, visitorHash, newLoginToken } from './auth.js';
 import { LOGIN_TTL } from '../weblogin.js';
 import { wheelOn, sectors, fund, eligibility, spinsInfo, spin, useCoupon, winners, couponsOf, PRIZES } from '../wheel.js';
+// Premium prizes cost real money: their chance is not published (the owner sees it in the admin panel).
+const PAID_KEY = (k) => /^(raf|prem)\d+$/.test(k);
 import { activeRaffle, raffleSectors, prizesLeft, raffleInfo, raffleSpin, raffleWinners } from '../raffle.js';
 import { limitsFor, publicAd, oneAd, countryByName, tgContacts } from './data.js';
 import { LEVELS, BUMP_GAP, nextBumpAt, bumpAd } from '../common.js';
@@ -340,7 +342,7 @@ export async function handleApi(env, request, path) {
   }
   // 🎡 Wheel: public part (sectors, odds, fund, winners) + personal part when logged in.
   if (path === '/api/wheel') {
-    const out = { ok: true, on: await wheelOn(env), sectors: (await sectors(env)).map((x) => ({ key: x.key, chance: x.chance, label: PRIZES[x.key].ua, short: PRIZES[x.key].short })),
+    const out = { ok: true, on: await wheelOn(env), sectors: (await sectors(env)).map((x) => ({ key: x.key, chance: PAID_KEY(x.key) ? null : x.chance, label: PRIZES[x.key].ua, short: PRIZES[x.key].short })),
       fund: await fund(env), winners: await winners(env, 15), me: null };
     if (u) {
       const el = await eligibility(env, u);
@@ -357,7 +359,7 @@ export async function handleApi(env, request, path) {
     const ra = await activeRaffle(env);
     if (!ra) return json({ ok: true, raffle: null });
     const out = { ok: true, raffle: { id: ra.id, title: ra.title, ends_at: ra.ends_at, started_at: ra.started_at, prizes: (await prizesLeft(env, ra)).map((p) => ({ months: p.months, count: p.count, left: p.left })) },
-      sectors: (await raffleSectors(env, ra)).map((x) => ({ key: x.key, chance: x.chance, label: x.label, short: x.short })), winners: await raffleWinners(env, ra.id), me: null };
+      sectors: (await raffleSectors(env, ra)).map((x) => ({ key: x.key, chance: PAID_KEY(x.key) ? null : Math.round(x.chance * 10) / 10, label: x.label, short: x.short })), winners: await raffleWinners(env, ra.id), me: null };
     if (u) {
       if (u.isOwner) out.me = { test: true, left: 999 };
       else {

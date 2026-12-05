@@ -723,6 +723,12 @@ if (D.page === 'wheel') (function () {
   var COLORS = ['#2E7D5B', '#F2C94C', '#2F80ED', '#EB5757', '#9B51E0', '#F2994A', '#27AE60', '#56CCF2', '#BB6BD9'];
   var data = null, rot = 0, busy = false, wheelData = null;
   var mode = /rozigrash/.test(location.hash) ? 'raffle' : 'wheel';
+  // Premium costs real money: no percentage for it, one honest line instead.
+  function oddsRows(list) {
+    var paid = list.some(function (s) { return s.chance == null; });
+    return list.filter(function (s) { return s.chance != null; }).map(function (s) { return '<tr><td>' + esc(s.label) + '</td><td>' + s.chance + '%</td></tr>'; }).join('') +
+      (paid ? '<tr><td colspan="2" style="text-align:left;font-weight:400">💎 Telegram Premium — рідкісний приз, кількість подарунків обмежена</td></tr>' : '');
+  }
   function fmtDay(ts) { return new Date(ts * 1000).toLocaleDateString('uk-UA', { day: 'numeric', month: 'long' }); }
   function showMode() {
     var has = !!(wheelData && wheelData.raffle);
@@ -741,7 +747,7 @@ if (D.page === 'wheel') (function () {
     draw(d.sectors);
     $('raffle-head').innerHTML = '<h2>🎁 ' + esc(ra.title) + '</h2><p>Триває до ' + fmtDay(ra.ends_at) + '. 1 запрошений друг = 1 обертання.</p>' +
       ra.prizes.map(function (p) { return '<p>💎 Premium на ' + p.months + ' міс.: залишилось <b>' + p.left + '</b> з ' + p.count + '</p>'; }).join('');
-    $('wheel-odds').innerHTML = d.sectors.map(function (s) { return '<tr><td>' + esc(s.label) + '</td><td>' + s.chance + '%</td></tr>'; }).join('');
+    $('wheel-odds').innerHTML = oddsRows(d.sectors);
     $('wheel-fund').hidden = true;
     $('wheel-winners').innerHTML = d.winners.length ? d.winners.map(function (w) {
       return '<li><b>' + esc(w.name) + '</b> · ' + esc(w.label) + ' · <span class="sm">' + ago(Math.floor((Date.now() / 1000 - w.ts) / 3600)) + '</span></li>';
@@ -792,7 +798,7 @@ if (D.page === 'wheel') (function () {
     var d = data;
     showMode();
     draw(d.sectors);
-    $('wheel-odds').innerHTML = d.sectors.map(function (s) { return '<tr><td>' + esc(s.label) + '</td><td>' + s.chance + '%</td></tr>'; }).join('');
+    $('wheel-odds').innerHTML = oddsRows(d.sectors);
     // The prize fund is shown only after donations are switched on.
     if (D.donate && D.donate.on) { $('wheel-fund').hidden = false; $('wheel-fund').textContent = '💎 Призовий фонд: ' + d.fund + ' ⭐'; }
     $('wheel-winners').innerHTML = d.winners.length ? d.winners.map(function (w) {
@@ -943,7 +949,7 @@ if (D.page === 'admin') (function () {
     if (tab === 'wheel') api('/api/admin/wheel').then(function (r) {
       if (!r || !r.ok) return denied();
       var rows = Object.keys(r.prizes).map(function (k) {
-        return '<tr><td>' + esc(r.prizes[k]) + '</td><td><input type="number" step="0.1" min="0" max="100" data-ch="' + k + '" value="' + r.chances[k] + '" style="width:80px"></td><td class="sm">за замовч. ' + r.defaults[k] + '</td></tr>';
+        return '<tr><td>' + esc(r.prizes[k]) + '</td><td><input type="text" inputmode="decimal" data-ch="' + k + '" value="' + r.chances[k] + '" style="width:80px"></td><td class="sm">за замовч. ' + r.defaults[k] + '</td></tr>';
       }).join('');
       body.innerHTML =
         '<div class="adm-card"><label class="tick"><input type="checkbox" id="wh-on"' + (r.on ? ' checked' : '') + '> 🎡 Колесо увімкнене</label>' +
@@ -960,7 +966,7 @@ if (D.page === 'admin') (function () {
         }).join('') : '<p class="sm">Немає.</p>') + '</div>' +
         '<div class="adm-card"><h4>Останні виграші</h4>' + (r.winners.length ? r.winners.map(function (w) { return '<p class="sm">' + esc(w.name) + (w.city ? ', ' + esc(w.city) : '') + ' · ' + esc(w.label) + ' · ' + fmtTs(w.ts) + '</p>'; }).join('') : '<p class="sm">Поки немає.</p>') + '</div>';
       $('wh-save').onclick = function () {
-        var ch = {}; [].forEach.call(document.querySelectorAll('[data-ch]'), function (i) { ch[i.getAttribute('data-ch')] = Number(i.value); });
+        var ch = {}; [].forEach.call(document.querySelectorAll('[data-ch]'), function (i) { ch[i.getAttribute('data-ch')] = Number(String(i.value).trim().replace(',', '.')) || 0; });
         api('/api/admin/wheel/config', { body: { on: $('wh-on').checked, chances: ch } }).then(function (x) { toast(x && x.ok ? x.msg : 'Помилка'); draw(); });
       };
       $('wh-on').onchange = function () { api('/api/admin/wheel/config', { body: { on: $('wh-on').checked } }).then(function (x) { toast($('wh-on').checked ? 'Колесо увімкнено' : 'Колесо вимкнено'); }); };
