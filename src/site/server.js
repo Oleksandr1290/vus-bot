@@ -100,7 +100,7 @@ export async function handleSite(request, env, ctx) {
     const ads = await activeAds(env, 2000);
     return new Response(sitemap(env, ads, popularCombos(ads, 200).concat(subCombos(ads))), { headers: { 'content-type': 'application/xml; charset=utf-8' } });
   }
-  if (path === '/rules' || path === '/privacy') return page(docPage(env, { lang, kind: path.slice(1), donate }));
+  if (path === '/rules' || path === '/privacy' || path === '/faq') return page(docPage(env, { lang, kind: path.slice(1), donate }));
   if (path === '/map') return page(mapPage(env, { lang, ads: await activeAds(env), donate }));
   const am = path.match(/^\/author\/([0-9a-f]{10})$/);
   if (am) {

@@ -6,7 +6,7 @@ import { tt } from './i18n.js';
 import { DOCS } from './docs.js';
 import { CURRENCY, cityLatin, slug } from './data.js';
 
-export const ASSET_VERSION = '25';
+export const ASSET_VERSION = '26';
 
 const catName = (lang, key) => { const c = categoryByKey(key); return c ? (c[lang] || c.ua).replace(/^\S+\s/, '') : key; };
 const subName = (lang, cat, sub) => { const s = subcatByKey(cat, sub); return s ? (s[lang] || s.ua) : ''; };
@@ -83,6 +83,7 @@ function footer(lang, env) {
   <a href="https://t.me/${gr}" data-t="l_chat">${tt(lang, 'l_chat')}</a>
   <a href="https://t.me/${bot}">@${bot}</a>
   <a href="/koleso">🎡 <span data-t="nav_wheel">${tt(lang, 'nav_wheel')}</span></a>
+  <a href="/faq" data-t="f_faq">${tt(lang, 'f_faq')}</a>
   <a href="/rules" data-t="f_rules">${tt(lang, 'f_rules')}</a>
   <a href="/privacy" data-t="f_privacy">${tt(lang, 'f_privacy')}</a>
   <a href="#" data-idea data-t="f_idea">${tt(lang, 'f_idea')}</a>
@@ -374,7 +375,7 @@ export function docPage(env, { lang, kind, donate }) {
 
 export function sitemap(env, ads, combos) {
   const site = env.SITE_URL || '';
-  const urls = ['/', '/rules', '/privacy', ...combos.map((c) => c.path), ...ads.map((a) => `/ad/${a.id}`)];
+  const urls = ['/', '/faq', '/rules', '/privacy', ...combos.map((c) => c.path), ...ads.map((a) => `/ad/${a.id}`)];
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `  <url><loc>${site}${u}</loc></url>`).join('\n')}\n</urlset>\n`;
 }
 

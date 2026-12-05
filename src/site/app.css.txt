@@ -519,3 +519,24 @@
 
   /* адмінка: новорічне оформлення */
   .ny-seg .ghost[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+
+  /* FAQ */
+  .doc .faq-lead{font-size:17px;color:var(--graphite);margin:6px 0 18px}
+  .faq-nav{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 26px}
+  .faq-nav a{font:600 14px var(--body);color:var(--ink);text-decoration:none;background:rgba(27,32,29,.06);border-radius:999px;padding:8px 14px}
+  .faq-nav a:hover,.faq-nav a:focus-visible{background:rgba(27,32,29,.12)}
+  .faq-s{margin:0 0 28px;scroll-margin-top:16px}
+  .doc .faq-s h2{margin:0 0 10px}
+  .faq-q{border-bottom:1px solid rgba(27,32,29,.12)}
+  .faq-q summary{cursor:pointer;list-style:none;font:600 17px/1.4 var(--body);padding:14px 34px 14px 0;position:relative}
+  .faq-q summary::-webkit-details-marker{display:none}
+  .faq-q summary::after{content:"+";position:absolute;right:4px;top:10px;font:400 24px var(--body);color:var(--graphite);transition:transform .2s}
+  .faq-q[open] summary::after{transform:rotate(45deg)}
+  .faq-a{padding:0 0 16px;color:var(--ink)}
+  .faq-a p{margin:0 0 10px}
+  .faq-a ul,.faq-a ol{margin:0 0 10px;padding-left:22px}
+  .faq-a li{margin:0 0 6px}
+  .faq-t{border-collapse:collapse;width:100%;margin:6px 0 12px;font-size:15px}
+  .faq-t th,.faq-t td{text-align:left;padding:8px 10px;border-bottom:1px solid rgba(27,32,29,.12);vertical-align:top}
+  .faq-more{margin-top:24px;color:var(--graphite)}
+  @media (prefers-reduced-motion:reduce){.faq-q summary::after{transition:none}}
