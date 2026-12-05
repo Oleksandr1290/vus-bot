@@ -721,14 +721,65 @@ if (D.page === 'map' && D.points && D.points.length) (function () {
 
 if (D.page === 'wheel') (function () {
   var COLORS = ['#2E7D5B', '#F2C94C', '#2F80ED', '#EB5757', '#9B51E0', '#F2994A', '#27AE60', '#56CCF2', '#BB6BD9'];
-  var data = null, rot = 0, busy = false;
+  var data = null, rot = 0, busy = false, wheelData = null;
+  var mode = /rozigrash/.test(location.hash) ? 'raffle' : 'wheel';
+  function fmtDay(ts) { return new Date(ts * 1000).toLocaleDateString('uk-UA', { day: 'numeric', month: 'long' }); }
+  function showMode() {
+    var has = !!(wheelData && wheelData.raffle);
+    if (!has && mode === 'raffle') mode = 'wheel';
+    $('wheel-mode').hidden = !has;
+    [].forEach.call(document.querySelectorAll('[data-mode]'), function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-mode') === mode); });
+    $('wheel-intro').hidden = mode === 'raffle';
+    $('raffle-head').hidden = mode !== 'raffle';
+    $('raffle-rules').hidden = mode !== 'raffle';
+    $('wheel-rules').hidden = mode === 'raffle';
+  }
+  function renderRaffle() {
+    var d = data, ra = d.raffle;
+    showMode();
+    if (!ra) { mode = 'wheel'; return load(); }
+    draw(d.sectors);
+    $('raffle-head').innerHTML = '<h2>🎁 ' + esc(ra.title) + '</h2><p>Триває до ' + fmtDay(ra.ends_at) + '. 1 запрошений друг = 1 обертання.</p>' +
+      ra.prizes.map(function (p) { return '<p>💎 Premium на ' + p.months + ' міс.: залишилось <b>' + p.left + '</b> з ' + p.count + '</p>'; }).join('');
+    $('wheel-odds').innerHTML = d.sectors.map(function (s) { return '<tr><td>' + esc(s.label) + '</td><td>' + s.chance + '%</td></tr>'; }).join('');
+    $('wheel-fund').hidden = true;
+    $('wheel-winners').innerHTML = d.winners.length ? d.winners.map(function (w) {
+      return '<li><b>' + esc(w.name) + '</b> · ' + esc(w.label) + ' · <span class="sm">' + ago(Math.floor((Date.now() / 1000 - w.ts) / 3600)) + '</span></li>';
+    }).join('') : '<li class="sm">Тут з’являться переможці розіграшу.</li>';
+    $('wheel-coupons').innerHTML = '';
+    var act = '', me = d.me;
+    if (!me) { status('Увійдіть через Telegram, щоб брати участь.'); act = '<button class="btn" type="button" data-wheel-login>' + TG_ICON + ' ' + tr('login') + '</button>'; }
+    else if (me.test) { status('🧪 Ви власник: тестові обертання без обмежень. Призи не нараховуються.'); act = '<button class="btn big-spin" type="button" id="spin">🎁 Крутити (тест)</button>'; }
+    else if (me.banned) status('Розіграш недоступний для вашого акаунта.');
+    else if (!me.member) {
+      status('Брати участь можуть учасники спільноти: підпишіться на канал і вступіть у групу.');
+      act = '<a class="ghost" href="https://t.me/' + D.channel + '" target="_blank" rel="noopener">' + tr('join_ch') + '</a> <a class="ghost" href="https://t.me/' + D.group + '" target="_blank" rel="noopener">' + tr('join_gr') + '</a>';
+    } else {
+      var lines = [];
+      if (me.won) lines.push('🎉 Ви вже виграли Premium у цьому розіграші. Можете крутити далі за звичайні призи.');
+      if (me.left > 0) {
+        lines.unshift('Обертань за друзів: <b>' + me.left + '</b>');
+        act = '<button class="btn big-spin" type="button" id="spin">🎁 Крутити</button>';
+      } else {
+        lines.unshift(me.total ? 'Усі обертання за друзів використано. Запросіть ще когось: 1 друг = 1 обертання.' : 'Запросіть друга за своїм посиланням: 1 друг = 1 обертання.');
+        act = me.link
+          ? '<div class="raffle-link"><input id="ref-link" readonly value="' + esc(me.link) + '" aria-label="Ваше посилання"><button class="btn" type="button" id="copy-raffle">Копіювати</button></div>'
+          : '<a class="btn" href="https://t.me/' + D.bot + '?start=invite" target="_blank" rel="noopener">👥 Отримати посилання для друзів</a>';
+      }
+      if (me.waiting) lines.push('<span class="sm">Ще ' + me.waiting + ' запрошених зарахуються, коли будуть і в каналі, і в групі.</span>');
+      status(lines.join('<br>'));
+    }
+    $('wheel-actions').innerHTML = act;
+    if ($('spin')) $('spin').onclick = doSpin;
+    if ($('copy-raffle')) $('copy-raffle').onclick = function () { try { navigator.clipboard.writeText($('ref-link').value); } catch (e) {} toast(tr('copied')); };
+  }
   [].forEach.call(document.querySelectorAll('.fab'), function (f) { f.hidden = true; });
   var pt = function (r, deg) { var a = deg * Math.PI / 180; return (r * Math.sin(a)).toFixed(2) + ',' + (-r * Math.cos(a)).toFixed(2); };
   function draw(sectors) {
     var n = sectors.length, a = 360 / n, out = '<g id="wheel-g" style="transform:rotate(' + rot + 'deg)">';
     sectors.forEach(function (s, i) {
       var a0 = i * a, a1 = a0 + a, mid = a0 + a / 2;
-      out += '<path d="M0,0 L' + pt(100, a0) + ' A100,100 0 ' + (a > 180 ? 1 : 0) + ',1 ' + pt(100, a1) + ' Z" fill="' + COLORS[i % COLORS.length] + '" stroke="#fff" stroke-width="1.2"/>';
+      out += '<path d="M0,0 L' + pt(100, a0) + ' A100,100 0 ' + (a > 180 ? 1 : 0) + ',1 ' + pt(100, a1) + ' Z" fill="' + (/^raf/.test(s.key) ? '#B8860B' : COLORS[i % COLORS.length]) + '" stroke="#fff" stroke-width="1.2"/>';
       var parts = s.short.split(' '), emoji = parts.shift(), word = parts.join(' ');
       out += '<g transform="rotate(' + mid + ')"><text x="0" y="-74" text-anchor="middle" font-size="15">' + esc(emoji) + '</text>' +
         '<text x="0" y="-58" text-anchor="middle" font-size="' + (word.length > 10 ? 5.6 : 7.2) + '" font-weight="700" fill="#fff">' + esc(word.slice(0, 18)) + '</text></g>';
@@ -739,6 +790,7 @@ if (D.page === 'wheel') (function () {
   function status(html) { $('wheel-status').innerHTML = html; }
   function render() {
     var d = data;
+    showMode();
     draw(d.sectors);
     $('wheel-odds').innerHTML = d.sectors.map(function (s) { return '<tr><td>' + esc(s.label) + '</td><td>' + s.chance + '%</td></tr>'; }).join('');
     // The prize fund is shown only after donations are switched on.
@@ -759,7 +811,7 @@ if (D.page === 'wheel') (function () {
       else {
         var sp = d.me.spins;
         if (sp.left > 0) {
-          status('Доступно обертань: <b>' + sp.left + '</b>' + (sp.bonus ? ' (з них бонусних за друзів: ' + sp.bonus + ')' : ''));
+          status(sp.test ? '🧪 Ви власник: тестові обертання без обмежень. Призи не нараховуються.' : 'Доступно обертань: <b>' + sp.left + '</b>' + (sp.bonus ? ' (з них бонусних за друзів: ' + sp.bonus + ')' : ''));
           act = '<button class="btn big-spin" type="button" id="spin">🎡 Крутити</button>';
         } else {
           status('Обертання на цей тиждень використано. Нове з понеділка.<br><span class="sm">Запросіть друга, і коли його зарахують, отримаєте бонусне обертання.</span>');
@@ -778,12 +830,28 @@ if (D.page === 'wheel') (function () {
     $('wheel-actions').innerHTML = act;
     if ($('spin')) $('spin').onclick = doSpin;
   }
-  function load() { return api('/api/wheel').then(function (r) { if (r && r.ok) { data = r; render(); } }); }
+  function load() {
+    return api('/api/wheel').then(function (r) {
+      if (!r || !r.ok) return;
+      wheelData = r;
+      if (mode === 'raffle' && r.raffle) return api('/api/raffle').then(function (x) { if (x && x.ok) { data = x; renderRaffle(); } });
+      if (mode === 'raffle') mode = 'wheel';
+      data = r; render();
+    });
+  }
+  [].forEach.call(document.querySelectorAll('[data-mode]'), function (b) {
+    b.onclick = function () {
+      if (busy || mode === b.getAttribute('data-mode')) return;
+      mode = b.getAttribute('data-mode'); rot = 0; $('wheel-result').hidden = true;
+      try { history.replaceState(null, '', mode === 'raffle' ? '#rozigrash' : location.pathname); } catch (e) {}
+      load();
+    };
+  });
   window.loadWheel = load;
   function doSpin() {
     if (busy) return; busy = true; $('spin').disabled = true; $('wheel-result').hidden = true;
-    api('/api/wheel/spin', { body: {} }).then(function (r) {
-      if (!r || !r.ok) { busy = false; toast(r && r.error === 'no_spins' ? 'Обертання вже використано' : 'Не вдалося. Спробуйте ще раз.'); load(); return; }
+    api(mode === 'raffle' ? '/api/raffle/spin' : '/api/wheel/spin', { body: {} }).then(function (r) {
+      if (!r || !r.ok) { busy = false; toast(r && r.error === 'no_spins' ? (mode === 'raffle' ? 'Немає обертань: запросіть друга' : 'Обертання вже використано') : r && r.error === 'no_raffle' ? 'Розіграш завершено' : 'Не вдалося. Спробуйте ще раз.'); load(); return; }
       var idx = 0; data.sectors.forEach(function (s, i) { if (s.key === r.sector) idx = i; });
       var a = 360 / data.sectors.length, center = idx * a + a / 2, jitter = (Math.random() - 0.5) * a * 0.6;
       var target = rot - (rot % 360) + 360 * 6 + (360 - center) + jitter;
@@ -795,7 +863,9 @@ if (D.page === 'wheel') (function () {
       setTimeout(function () {
         busy = false;
         var res = $('wheel-result');
-        res.innerHTML = r.prize === 'nothing' ? '🙂 Цього разу без призу. Пощастить наступного разу!' : '🎉 <b>' + esc(r.label) + '</b>' + (r.note ? '<br><span class="sm">' + esc(r.note) + '</span>' : '') + (r.prize !== 'extra' && r.prize !== 'nothing' ? '<br><span class="sm">Деталі надіслали вам у бот.</span>' : '');
+        if (r.test) res.innerHTML = '🧪 Тест: випало «' + esc(r.label) + '». Нічого не нараховано.';
+        else if (r.premium) res.innerHTML = '🎉 <b>' + esc(r.label) + '</b>!<br><span class="sm">Ми перевіримо умови розіграшу і напишемо вам у бот. Залишайтеся в каналі й групі.</span>';
+        else res.innerHTML = r.prize === 'nothing' ? '🙂 Цього разу без призу. Пощастить наступного разу!' : '🎉 <b>' + esc(r.label) + '</b>' + (r.note ? '<br><span class="sm">' + esc(r.note) + '</span>' : '') + (r.prize !== 'extra' && r.prize !== 'nothing' ? '<br><span class="sm">Деталі надіслали вам у бот.</span>' : '');
         res.hidden = false;
         var keep = rot; load().then(function () { rot = keep; });
       }, reduce ? 300 : 4800);
@@ -838,6 +908,7 @@ if (D.page === 'admin') (function () {
     if (a.status === 'published') out += (a.onSite ? '<a class="ghost" href="/ad/' + a.id + '" target="_blank">🌐 На сайті</a>' : '') + (a.channel ? '<a class="ghost" href="' + a.channel + '" target="_blank" rel="noopener">📢 У каналі</a>' : '') +
       b('extend', a.id, '🔄 Продовжити') + b('bump', a.id, '⬆️ Підняти') + b('star', a.id, a.star ? '⭐ Зняти зірку' : '⭐ Дати зірку');
     if (a.status !== 'deleted') out += b('delete', a.id, '🗑 Видалити');
+    if (a.status === 'deleted' && (!a.expires || a.expires > Date.now() / 1000)) out += b('undel', a.id, '♻️ Відновити');
     if (a.author && !a.author.banned && !(state.me && a.author.id === state.me.id)) out += b('ban', a.id, '⛔ Бан автора + видалити всі його оголошення');
     return out;
   }
@@ -896,6 +967,48 @@ if (D.page === 'admin') (function () {
       $('wh-fund').onclick = function () {
         api('/api/admin/wheel/fund', { body: { delta: Number($('wh-delta').value), reason: $('wh-reason').value } }).then(function (x) { toast(x && x.ok ? x.msg : 'Вкажіть число'); draw(); });
       };
+    });
+    if (tab === 'raffle') api('/api/admin/raffle').then(function (r) {
+      if (!r || !r.ok) return denied();
+      var ST = { review: '⏳ на перевірці', confirmed: '✅ підтверджено, чекає на вручення', paid: '🎁 вручено', denied: '❌ відмовлено', 'void': '↩️ скасовано' };
+      var a = r.active, h = '';
+      if (a) {
+        h += '<div class="adm-card"><h4>🎁 ' + esc(a.title) + '</h4><p class="sm">Триває до ' + fmtTs(a.ends_at) + ' · друзів зараховано: ' + a.stats.friends + ' · учасників: ' + a.stats.people + ' · обертань: ' + a.stats.spins + '</p>' +
+          '<table class="odds"><tr><th>Приз</th><th>Усього</th><th>Залишилось</th><th>Шанс</th></tr>' + a.prizes.map(function (p) { return '<tr><td>💎 ' + p.months + ' міс.</td><td>' + p.count + '</td><td>' + p.left + '</td><td>' + p.chance + '%</td></tr>'; }).join('') + '</table>' +
+          '<p class="sm">Колесо зараз: ' + a.sectors.map(function (s) { return esc(s.short) + ' ' + s.chance + '%'; }).join(' · ') + '</p>' +
+          '<div class="adm-acts"><a class="ghost" href="/koleso#rozigrash" target="_blank">Відкрити колесо розіграшу</a><button class="ghost" type="button" id="raf-end">🏁 Завершити зараз</button></div></div>';
+      } else {
+        var d = new Date(Date.now() + 7 * 86400000); d.setMinutes(0, 0, 0);
+        var local = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+        h += '<div class="adm-card"><h4>🎁 Новий розіграш Telegram Premium</h4>' +
+          '<p><label class="sm">Назва<br><input type="text" id="raf-title" value="Розіграш Telegram Premium" style="width:100%"></label></p>' +
+          '<p><label class="sm">Завершення<br><input type="datetime-local" id="raf-ends" value="' + local + '"></label></p>' +
+          '<table class="odds"><tr><th>Строк</th><th>Скільки подарунків</th><th>Шанс, %</th></tr>' + [3, 6, 12].map(function (m) {
+            return '<tr><td>💎 ' + m + ' міс.</td><td><input type="number" min="0" step="1" value="0" data-raf-count="' + m + '" style="width:80px"></td><td><input type="number" min="0" max="100" step="0.1" value="0" data-raf-chance="' + m + '" style="width:80px"></td></tr>';
+          }).join('') + '</table>' +
+          '<p class="sm">Шанс — це ймовірність, що Premium випаде за одне обертання. Решту колеса займають звичайні призи. Коли подарунки якогось строку закінчаться, його сектор зникне з колеса.</p>' +
+          '<div class="adm-acts"><button class="btn" type="button" id="raf-start">🚀 Запустити розіграш</button></div></div>';
+      }
+      h += '<div class="adm-card"><h4>Виграші Premium</h4>' + (r.wins.length ? r.wins.map(function (w) {
+        return '<p class="sm">№' + w.id + ' · ' + who(w.user) + ' · ' + w.months + ' міс. · ' + (ST[w.status] || w.status) + (w.reason ? ' · ' + esc(w.reason) : '') + ' · ' + fmtTs(w.ts) + '</p>';
+      }).join('') + '<p class="sm">Підтверджувати й відмовляти — кнопками в картці в каналі адмінів.</p>' : '<p class="sm">Поки немає.</p>') + '</div>';
+      h += '<div class="adm-card"><h4>⛔ Чорний список розіграшів</h4>' + (r.shadow.length ? r.shadow.map(function (x) {
+        return '<p class="sm">' + who(x) + ' · ' + esc(x.reason || '') + ' · ' + fmtTs(x.ts) + '</p><div class="adm-acts"><button class="ghost" type="button" data-raf-unshadow="' + x.id + '">Прибрати</button></div>';
+      }).join('') : '<p class="sm">Порожньо.</p>') + '<p class="sm">Сюди потрапляють ті, хто вийшов з каналу чи групи після вручення Premium. Крутити вони можуть, вигравати Premium — ні.</p></div>';
+      h += '<div class="adm-card"><h4>Хто може підтверджувати виграші</h4><p class="sm">Власник' + (r.judges.length ? ', а також: ' + r.judges.map(function (j) { return esc(j.name) + (j.nick ? ' @' + esc(j.nick) : ''); }).join(', ') : '') + '.</p><p class="sm">Дати або забрати право: у боті команда /raffleperm @нік.</p></div>';
+      body.innerHTML = h;
+      if ($('raf-end')) $('raf-end').onclick = function () {
+        if (!confirm('Завершити розіграш зараз? Переможців буде оголошено в каналі.')) return;
+        api('/api/admin/raffle/end', { body: {} }).then(function (x) { toast(x && x.msg ? x.msg : 'Помилка'); draw(); });
+      };
+      if ($('raf-start')) $('raf-start').onclick = function () {
+        var prizes = [3, 6, 12].map(function (m) { return { months: m, count: Number(document.querySelector('[data-raf-count="' + m + '"]').value), chance: Number(document.querySelector('[data-raf-chance="' + m + '"]').value) }; }).filter(function (p) { return p.count > 0; });
+        var ends = Math.floor(new Date($('raf-ends').value).getTime() / 1000);
+        api('/api/admin/raffle/create', { body: { title: $('raf-title').value, ends_at: ends, prizes: prizes } }).then(function (x) { toast(x && x.msg ? x.msg : 'Помилка'); if (x && x.ok) draw(); });
+      };
+      [].forEach.call(body.querySelectorAll('[data-raf-unshadow]'), function (b) {
+        b.onclick = function () { api('/api/admin/raffle/unshadow', { body: { user: b.getAttribute('data-raf-unshadow') } }).then(function (x) { toast(x && x.msg ? x.msg : 'Помилка'); draw(); }); };
+      });
     });
     if (tab === 'newyear') api('/api/admin/newyear').then(function (r) {
       if (!r || !r.ok) return denied();

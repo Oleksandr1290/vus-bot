@@ -6,7 +6,7 @@ import { tt } from './i18n.js';
 import { DOCS } from './docs.js';
 import { CURRENCY, cityLatin, slug } from './data.js';
 
-export const ASSET_VERSION = '21';
+export const ASSET_VERSION = '23';
 
 const catName = (lang, key) => { const c = categoryByKey(key); return c ? (c[lang] || c.ua).replace(/^\S+\s/, '') : key; };
 const subName = (lang, cat, sub) => { const s = subcatByKey(cat, sub); return s ? (s[lang] || s.ua) : ''; };
@@ -389,6 +389,7 @@ export function adminPage(env, { lang, adId = null, tab = null }) {
       <button type="button" data-admtab="reports" aria-pressed="false">Скарги <em id="adm-n-reports"></em></button>
       <button type="button" data-admtab="suspects" aria-pressed="false">Підозрілі <em id="adm-n-suspects"></em></button>
       <button type="button" data-admtab="wheel" aria-pressed="false">🎡 Колесо</button>
+      <button type="button" data-admtab="raffle" aria-pressed="false">🎁 Розіграш</button>
       <button type="button" data-admtab="newyear" aria-pressed="false">🎄 Новий рік</button>
       <button type="button" data-admtab="find" aria-pressed="false">Пошук за номером</button>
       <button type="button" data-admtab="stats" aria-pressed="false">Статистика</button>
@@ -405,7 +406,12 @@ export function wheelPage(env, { lang, donate }) {
   <p class="crumbs"><a href="/">← ВУС</a></p>
   <div class="sheet wheel-sheet">
     <h1 class="landing-h1">🎡 Колесо фортуни</h1>
-    <p class="wheel-intro">Безкоштовно для учасників спільноти: одне обертання щотижня і бонусні за кожного запрошеного друга (до 3 на тиждень). Призи працюють для ваших оголошень.</p>
+    <div class="wheel-mode" id="wheel-mode" role="group" aria-label="Яке колесо" hidden>
+      <button type="button" data-mode="wheel" aria-pressed="true">🎡 Звичайне колесо</button>
+      <button type="button" data-mode="raffle" aria-pressed="false">🎁 Розіграш Premium</button>
+    </div>
+    <p class="wheel-intro" id="wheel-intro">Безкоштовно для учасників спільноти: одне обертання щотижня і бонусні за кожного запрошеного друга (до 3 на тиждень). Призи працюють для ваших оголошень.</p>
+    <div class="raffle-head" id="raffle-head" hidden></div>
     <div class="wheel-box">
       <div class="wheel-pointer" aria-hidden="true">▼</div>
       <svg id="wheel" viewBox="-110 -110 220 220" role="img" aria-label="Колесо фортуни"></svg>
@@ -418,7 +424,20 @@ export function wheelPage(env, { lang, donate }) {
       <section><h3>Шанси</h3><table class="odds" id="wheel-odds"></table><p class="sm" id="wheel-fund" hidden></p></section>
       <section><h3>Останні виграші</h3><ul class="winners" id="wheel-winners"></ul></section>
     </div>
-    <details class="wheel-rules"><summary>Правила</summary>
+    <details class="wheel-rules" id="raffle-rules" hidden><summary>Правила розіграшу</summary>
+      <ol>
+        <li>Розіграш триває до дати, вказаної вгорі. Кількість подарунків Telegram Premium і шанс кожного вказані на сторінці.</li>
+        <li>Обертання колеса розіграшу дається лише за друзів, запрошених за вашим особистим посиланням після початку розіграшу: 1 друг = 1 обертання.</li>
+        <li>Друг зараховується, коли він підписаний на канал ВУС і перебуває в групі. Крутити можуть лише учасники, які самі підписані на канал і перебувають у групі.</li>
+        <li>Окрім Premium, на колесі розіграшу є звичайні призи колеса. Вони працюють для ваших оголошень.</li>
+        <li>Одна людина може виграти Premium лише один раз за розіграш.</li>
+        <li>Кожен виграш Premium перевіряє організатор. Якщо ви або друг, за якого було обертання, вийдете з каналу чи групи до вручення, виграш скасовується, а приз повертається в розіграш.</li>
+        <li>Учасники, які порушили умови розіграшу, втрачають право на виграш у майбутніх розіграшах.</li>
+        <li>Імена переможців публікуються в каналі ВУС і на цій сторінці.</li>
+        <li>Участь безкоштовна.</li>
+      </ol>
+    </details>
+    <details class="wheel-rules" id="wheel-rules"><summary>Правила</summary>
       <ol>
         <li>Брати участь можуть учасники спільноти ВУС, які щонайменше 7 днів підписані на канал і перебувають у групі.</li>
         <li>Кожен учасник отримує одне обертання на тиждень. Новий тиждень починається в понеділок о 00:00 за київським часом.</li>

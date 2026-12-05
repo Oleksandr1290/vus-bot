@@ -12,6 +12,7 @@ import { createReport } from '../staff.js';
 import { verifyTelegramLogin, makeSessionCookie, clearSessionCookie, sessionUserId, sessionCheck, visitorHash, newLoginToken } from './auth.js';
 import { LOGIN_TTL } from '../weblogin.js';
 import { wheelOn, sectors, fund, eligibility, spinsInfo, spin, useCoupon, winners, couponsOf, PRIZES } from '../wheel.js';
+import { activeRaffle, raffleSectors, prizesLeft, raffleInfo, raffleSpin, raffleWinners } from '../raffle.js';
 import { limitsFor, publicAd, oneAd, countryByName, tgContacts } from './data.js';
 import { LEVELS, BUMP_GAP, nextBumpAt, bumpAd } from '../common.js';
 import { placeAd } from '../geo.js';
@@ -345,8 +346,30 @@ export async function handleApi(env, request, path) {
       const el = await eligibility(env, u);
       const ads = await env.DB.prepare("SELECT id, title FROM ads WHERE user_id = ? AND status = 'published' ORDER BY id DESC LIMIT 10").bind(u.id).all();
       out.me = { eligible: el, spins: el.ok ? await spinsInfo(env, u.id) : null, coupons: await couponsOf(env, u.id), ads: ads.results };
+      if (u.isOwner) out.me.spins = { test: true, left: 999, bonus: 0 };
+    }
+    const ra = await activeRaffle(env);
+    out.raffle = ra ? { id: ra.id, title: ra.title } : null;
+    return json(out);
+  }
+  // 🎁 Premium raffle: spins only for friends invited after the start.
+  if (path === '/api/raffle') {
+    const ra = await activeRaffle(env);
+    if (!ra) return json({ ok: true, raffle: null });
+    const out = { ok: true, raffle: { id: ra.id, title: ra.title, ends_at: ra.ends_at, started_at: ra.started_at, prizes: (await prizesLeft(env, ra)).map((p) => ({ months: p.months, count: p.count, left: p.left })) },
+      sectors: (await raffleSectors(env, ra)).map((x) => ({ key: x.key, chance: x.chance, label: x.label, short: x.short })), winners: await raffleWinners(env, ra.id), me: null };
+    if (u) {
+      if (u.isOwner) out.me = { test: true, left: 999 };
+      else {
+        const m = u.banned ? { ch: false, gr: false } : await membership(env, u.id);
+        out.me = { member: m.ch && m.gr, banned: !!u.banned, ...(m.ch && m.gr ? await raffleInfo(env, ra, u.id) : { left: 0 }) };
+      }
     }
     return json(out);
+  }
+  if (path === '/api/raffle/spin' && method === 'POST') {
+    if (!u) return fail('auth', 401);
+    return json(await raffleSpin(env, u));
   }
   if (path === '/api/wheel/spin' && method === 'POST') {
     if (!u) return fail('auth', 401);

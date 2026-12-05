@@ -21,6 +21,7 @@ import { cronNight } from './ai.js';
 import { isSiteRequest, handleSite } from './site/server.js';
 import { contactKeys, contactLimit, afterSubmit, cronSuspectDigest, cronHideMembersHint } from './protect.js';
 import { onWheelButton, cronWheel, wheelOn } from './wheel.js';
+import { onRaffleButton, onRaffleReason, cronRaffle } from './raffle.js';
 import { cronTeam } from './team.js';
 import { placeAd } from './geo.js';
 import { onWebLoginStart, onWebLoginButton } from './weblogin.js';
@@ -31,7 +32,7 @@ import {
 } from './community.js';
 import { onJoinRequest, onCaptchaButton, cronGuard } from './guard.js';
 import { showInvite, onRefButton, onChannelMember, cronReferral } from './referral.js';
-import { levelOf, nextBumpAt, bumpAd, setBotTexts } from './common.js';
+import { levelOf, nextBumpAt, bumpAd, setBotTexts, restoreAd } from './common.js';
 
 // ───────────────────────────── entry points ─────────────────────────────
 
@@ -92,6 +93,7 @@ export default {
         try {
           await cronSuspectDigest(env);
           await cronWheel(env);
+          await cronRaffle(env);
           await cronTeam(env);
           await cronHideMembersHint(env, await groupId(env));
           const day = Math.floor(Date.now() / 86400000);
@@ -152,6 +154,7 @@ async function onPrivateMessage(msg, env) {
     if (payload.startsWith('sub-')) return alertFromStart(env, user, payload);
     if (payload === 'idea') return askIdea(env, user);
     if (payload === 'donate') return showDonate(env, user);
+    if (payload === 'invite') return showInvite(env, user);
     if (payload.startsWith('report_')) return startReport(env, user, payload.slice(7));
     if (payload.startsWith('prepay_')) return startReport(env, user, payload.slice(7), 'prepay');
     if (payload.startsWith('wl_')) return onWebLoginStart(env, user, payload.slice(3));
@@ -198,6 +201,7 @@ async function onPrivateMessage(msg, env) {
   const st = session.state || '';
   if (st.startsWith('ad:')) return onAdInput(env, user, session, msg);
   if (st.startsWith('rep:')) return onReportInput(env, user, session, msg);
+  if (st === 'raf:reason') return onRaffleReason(env, user, session, msg);
   if (st.startsWith('app:')) return onApplicationInput(env, user, session, msg);
   if (st.startsWith('idea:')) return onIdeaText(env, user, msg);
   if (st === 'adm:idea_reply' && user.isOwner) return onIdeaReplyInput(env, user, session, msg);
@@ -843,7 +847,7 @@ async function onMyButton(env, user, cq, parts) {
       const next = await nextBumpAt(env, ad.id);
       if (next > now()) return answer(env, cq, t(L, 'bump_wait', { d: fmtDate(next) }), true);
       const r = await bumpAd(env, ad);
-      if (!r.ok) return answer(env, cq, r.error, true);
+      if (!r.ok) return answer(env, cq, r.error === 'busy' ? '⏳ Уже піднімаємо, зачекайте кілька секунд' : r.error === 'wait' ? t(L, 'bump_wait', { d: fmtDate(await nextBumpAt(env, ad.id)) }) : r.error === 'state' ? t(L, 'stale') : r.error, true);
       await answer(env, cq);
       return send(env, user.id, t(L, 'bumped', { id: ad.id }) + '\n' + postLink(env, r.ids[0]));
     }
@@ -875,6 +879,14 @@ async function onCallback(cq, env) {
   const user = await upsertUser(env, cq.from);
 
   if (parts[0] === 'wh') return onWheelButton(env, user, cq, parts);
+  if (parts[0] === 'raf') return onRaffleButton(env, user, cq, parts);
+  if (parts[0] === 'rst') {
+    if (!isOwner(env, user.id)) return answer(env, cq, 'Лише для власника', true);
+    const r = await restoreAd(env, Number(parts[1]), user.id);
+    if (r.ok && cq.message) await tg(env, 'editMessageReplyMarkup', { chat_id: cq.message.chat.id, message_id: cq.message.message_id, reply_markup: { inline_keyboard: [] } });
+    if (r.ok) await send(env, user.id, '♻️ ' + r.msg + '\n' + r.link);
+    return answer(env, cq, r.msg, !r.ok);
+  }
   if (parts[0] === 'wl') return onWebLoginButton(env, user, cq, parts);
 
   // "Це не я": ends every website session of this account at once.

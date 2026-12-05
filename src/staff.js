@@ -16,6 +16,7 @@ import { adNo, refCount, levelOf, ADMIN_REFS_NEEDED, ADMIN_CMDS, OWNER_CMDS, set
 import { showStats, showMembers, memberStatsBlock, onStatsButton } from './stats.js';
 import { setBotTexts } from './common.js';
 import { appoint, traineeDeny, touchAdmin, onTeamCommand, startPromo, onPromoInput, onPromoButton } from './team.js';
+import { onRafflePerm } from './raffle.js';
 
 const BOT = (env) => env.BOT_USERNAME || 'vus_ua_bot';
 
@@ -871,6 +872,7 @@ export async function onStaffCommand(env, user, cmd, args) {
     case 'applications': return listApplications(env, user);
     case 'team': case 'vote': case 'makeadmin': case 'fire': case 'role': case 'curator':
       return onTeamCommand(env, user, cmd, args);
+    case 'raffleperm': return onRafflePerm(env, user, args);
     case 'setup': {
       if (!args) return runSetup(env, user);
       // /setup @group or /setup -100123… — bind the group from the private chat.

@@ -5,7 +5,7 @@
 import {
   tg, now, DAY, esc, send, getUser, getAd, getCfg, getSetting, setSetting, logEvent, logAction, kyivDate, adNo,
   removeFromChannel, sendPost, channelKeyboard, refreshChannelPost, levelOf, groupId, whoName,
-  bumpAd,
+  bumpAd, isOwner,
 } from './common.js';
 import { membership } from './community.js';
 import { flagSuspect } from './protect.js';
@@ -130,6 +130,15 @@ const rand = () => crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
 
 export async function spin(env, user) {
   if (!(await wheelOn(env))) return { ok: false, error: 'off' };
+  // The owner spins without limits to test the wheel: nothing is saved or given.
+  if (isOwner(env, user.id)) {
+    const list = await sectors(env);
+    const total = list.reduce((s, x) => s + x.w, 0);
+    const roll = rand();
+    let acc = 0, picked = list[list.length - 1];
+    for (const s of list) { acc += s.w / total; if (roll < acc) { picked = s; break; } }
+    return { ok: true, test: true, sector: picked.key, prize: picked.key, label: PRIZES[picked.key].ua, left: 999 };
+  }
   const el = await eligibility(env, user);
   if (!el.ok) return { ok: false, error: el.reason, ...el };
   const info = await spinsInfo(env, user.id);
@@ -159,7 +168,7 @@ export async function spin(env, user) {
 }
 
 // Turns the drawn sector into the real prize, applying limits (substitutions keep public odds honest).
-async function settle(env, user, spinId, sector) {
+export async function settle(env, user, spinId, sector) {
   let key = sector;
   const set = (k, note = null) => ({ key: k, note });
 
@@ -401,9 +410,10 @@ export async function decidePaid(env, spinId, give, by) {
 
 export async function winners(env, limit = 20) {
   const { results } = await env.DB.prepare(
-    "SELECT s.prize, s.created_at, u.first_name, (SELECT city FROM ads WHERE user_id = s.user_id ORDER BY id DESC LIMIT 1) AS city FROM wheel_spins s LEFT JOIN users u ON u.id = s.user_id WHERE s.prize != 'nothing' AND s.status != 'denied' ORDER BY s.id DESC LIMIT ?"
+    "SELECT s.prize, s.created_at, u.first_name, (SELECT city FROM ads WHERE user_id = s.user_id ORDER BY id DESC LIMIT 1) AS city FROM wheel_spins s LEFT JOIN users u ON u.id = s.user_id WHERE s.prize != 'nothing' AND s.status NOT IN ('denied','pending','void') ORDER BY s.id DESC LIMIT ?"
   ).bind(limit).all();
-  return results.map((r) => ({ name: (r.first_name || 'Учасник').split(' ')[0].slice(0, 20), city: r.city || null, prize: r.prize, label: PRIZES[r.prize] ? PRIZES[r.prize].short : r.prize, ts: r.created_at }));
+  const label = (k) => (PRIZES[k] ? PRIZES[k].short : /^raf\d+$/.test(k) ? `💎 Premium ${k.slice(3)} міс.` : k);
+  return results.map((r) => ({ name: (r.first_name || 'Учасник').split(' ')[0].slice(0, 20), city: r.city || null, prize: r.prize, label: label(r.prize), ts: r.created_at }));
 }
 
 export async function weekSummary(env) {

@@ -9,6 +9,7 @@ import {
 import { casBanned } from './guard.js';
 import { flagSuspect } from './protect.js';
 import { GUIDE, GUIDE_LABELS } from './guide.js';
+import { raffleOnLeave } from './raffle.js';
 
 const CREDIT_AFTER = 7 * DAY;   // a friend counts after 7 days in the channel AND the group
 const KEEP_DAYS = 30;           // leaving within 30 days after that takes the +1 back
@@ -184,6 +185,7 @@ export async function onChannelMember(env, upd) {
 
 // A counted friend who leaves the channel or the group within 30 days takes the +1 back.
 export async function revokeOnLeave(env, uid) {
+  await raffleOnLeave(env, uid);
   await env.DB.prepare("UPDATE referrals SET status = 'void' WHERE invitee_id = ? AND status = 'pending'").bind(uid).run();
   const r = await env.DB.prepare("SELECT * FROM referrals WHERE invitee_id = ? AND status = 'counted' AND counted_at > ?")
     .bind(uid, now() - KEEP_DAYS * DAY).first();

@@ -153,6 +153,15 @@ export async function ensureSchema(env) {
     `CREATE INDEX IF NOT EXISTS idx_wheel_coupons_user ON wheel_coupons(user_id, status)`,
     `CREATE TABLE IF NOT EXISTS wheel_fund_log (id INTEGER PRIMARY KEY AUTOINCREMENT, delta INTEGER NOT NULL, reason TEXT, created_at INTEGER NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS wheel_wait (user_id INTEGER PRIMARY KEY, created_at INTEGER NOT NULL, notified INTEGER NOT NULL DEFAULT 0)`,
+    `CREATE TABLE IF NOT EXISTS raffles (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, status TEXT NOT NULL, prizes TEXT NOT NULL,
+       started_at INTEGER NOT NULL, ends_at INTEGER, ended_at INTEGER, created_by INTEGER)`,
+    `CREATE TABLE IF NOT EXISTS raffle_tickets (id INTEGER PRIMARY KEY AUTOINCREMENT, raffle_id INTEGER NOT NULL, inviter_id INTEGER NOT NULL, invitee_id INTEGER NOT NULL,
+       status TEXT NOT NULL, spin_id INTEGER, created_at INTEGER NOT NULL, UNIQUE(raffle_id, invitee_id))`,
+    `CREATE INDEX IF NOT EXISTS idx_raffle_tickets_inv ON raffle_tickets(raffle_id, inviter_id, status)`,
+    `CREATE TABLE IF NOT EXISTS raffle_wins (id INTEGER PRIMARY KEY AUTOINCREMENT, raffle_id INTEGER NOT NULL, user_id INTEGER NOT NULL, spin_id INTEGER,
+       months INTEGER NOT NULL, invitee_id INTEGER, status TEXT NOT NULL, reason TEXT, card_chat TEXT, card_msg_id INTEGER, decided_by INTEGER,
+       decided_at INTEGER, paid_at INTEGER, paid_how TEXT, created_at INTEGER NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS raffle_shadow (user_id INTEGER PRIMARY KEY, reason TEXT, created_at INTEGER NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS site_hits (k TEXT PRIMARY KEY, day INTEGER NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS login_ips (ip TEXT NOT NULL, user_id INTEGER NOT NULL, day INTEGER NOT NULL, PRIMARY KEY (ip, user_id, day))`,
     `CREATE INDEX IF NOT EXISTS idx_group_recent ON group_recent(ts)`,
@@ -194,7 +203,7 @@ export async function ensureSchema(env) {
   for (const q of ['ALTER TABLE ads ADD COLUMN no_prepay INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE ads ADD COLUMN sold_via TEXT',
     'ALTER TABLE ads ADD COLUMN sold_at INTEGER', 'ALTER TABLE users ADD COLUMN pub_id TEXT',
     'ALTER TABLE users ADD COLUMN verify_block INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE reports ADD COLUMN photos TEXT',
-    'ALTER TABLE ads ADD COLUMN map_mode TEXT', 'ALTER TABLE ads ADD COLUMN map_addr TEXT', 'ALTER TABLE ads ADD COLUMN lat REAL', 'ALTER TABLE ads ADD COLUMN lon REAL']) {
+    'ALTER TABLE ads ADD COLUMN map_mode TEXT', 'ALTER TABLE ads ADD COLUMN bump_lock INTEGER', 'ALTER TABLE ads ADD COLUMN map_addr TEXT', 'ALTER TABLE ads ADD COLUMN lat REAL', 'ALTER TABLE ads ADD COLUMN lon REAL']) {
     try { await env.DB.prepare(q).run(); } catch (e) { /* already there */ }
   }
   try { await env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_pub ON users(pub_id)').run(); } catch (e) { /* ok */ }
@@ -522,16 +531,23 @@ export async function sendPost(env, chatId, ad, keyboard) {
   return { ids, kind: 'mixed', error: err };
 }
 
-export async function removeFromChannel(env, ad) {
+export async function removeFromChannel(env, ad, { bumpedTo = null } = {}) {
   const ids = JSON.parse(ad.channel_msg_ids || '[]');
   if (!ids.length) return;
   let failed = false;
   for (const id of ids) {
     const r = await tg(env, 'deleteMessage', { chat_id: env.CHANNEL_ID, message_id: id });
-    if (!r.ok) failed = true;
+    if (!r.ok && !/message to delete not found/i.test(r.description || '')) failed = true;
   }
   if (!failed) return;
-  const html = '❌ <b>НЕАКТУАЛЬНО</b>\n\n' + buildPost(ad, env);
+  // Telegram lets bots delete channel posts only for 48 hours. After a bump the old post points to the new one.
+  const html = bumpedTo
+    ? `⬆️ <b>Оголошення піднято</b>\n\nАктуальна версія: ${postLink(env, bumpedTo)}`
+    : '❌ <b>НЕАКТУАЛЬНО</b>\n\n' + buildPost(ad, env);
+  if (bumpedTo && ad.channel_kind !== 'text' && ad.channel_kind !== 'mixed' && ad.channel_kind !== 'preview') {
+    await tg(env, 'editMessageCaption', { chat_id: env.CHANNEL_ID, message_id: ids[0], caption: html, parse_mode: 'HTML', reply_markup: { inline_keyboard: [] } });
+    return;
+  }
   if (ad.channel_kind === 'preview') {
     await tg(env, 'editMessageText', { chat_id: env.CHANNEL_ID, message_id: ids[0], text: html, parse_mode: 'HTML', ...previewOpts(env, JSON.parse(ad.photos || '[]')[0]) });
   } else if (ad.channel_kind === 'text' || ad.channel_kind === 'mixed') {
@@ -557,8 +573,16 @@ export async function checkChannelAds(env, limit = 10) {
     const d = r.description || '';
     const isGone = !r.ok && /message to edit not found|MESSAGE_ID_INVALID/i.test(d);
     if (isGone) {
-      await env.DB.prepare("UPDATE ads SET status = 'deleted', checked_at = ? WHERE id = ?").bind(now(), ad.id).run();
+      // A bump may have just replaced the post: only take the ad off if it still points to the vanished post.
+      const res = await env.DB.prepare("UPDATE ads SET status = 'deleted', checked_at = ? WHERE id = ? AND status = 'published' AND channel_msg_ids = ? AND bump_lock IS NULL")
+        .bind(now(), ad.id, ad.channel_msg_ids).run();
+      if (!res.meta || !res.meta.changes) continue;
       await logEvent(env, 'ad_gone', ad.user_id, String(ad.id));
+      if (env.OWNER_ID) {
+        await tg(env, 'sendMessage', { chat_id: env.OWNER_ID, parse_mode: 'HTML', disable_web_page_preview: true,
+          text: `🗑 Пост оголошення <b>#${String(ad.id).padStart(8, '0')}</b> «${esc(ad.title || '')}» зник з каналу, тому оголошення знято з сайту.\n\nЯкщо пост видалили ви або автор, нічого робити не треба. Якщо це помилка, натисніть «Відновити»: бот опублікує оголошення заново і поверне на сайт.`,
+          reply_markup: { inline_keyboard: [[{ text: '♻️ Відновити', callback_data: `rst:${ad.id}` }]] } });
+      }
       gone++;
     } else {
       await env.DB.prepare('UPDATE ads SET checked_at = ? WHERE id = ?').bind(now(), ad.id).run();
@@ -676,14 +700,41 @@ export async function nextBumpAt(env, adId) {
   return last && last.ts ? last.ts + BUMP_GAP : 0;
 }
 // Re-posts the ad in the channel (the old post is removed, so no duplicates) and moves it to the top of the site.
+// Only one bump of an ad can run at a time: a double tap or a repeated Telegram update gets 'busy' instead of a second post.
 export async function bumpAd(env, ad, { free = true } = {}) {
-  if (free && (await nextBumpAt(env, ad.id)) > now()) return { ok: false, error: 'wait' };
-  await removeFromChannel(env, ad);
+  const lock = await env.DB.prepare('UPDATE ads SET bump_lock = ? WHERE id = ? AND (bump_lock IS NULL OR bump_lock < ?)').bind(now(), ad.id, now() - 120).run();
+  if (!lock.meta || !lock.meta.changes) return { ok: false, error: 'busy' };
+  let bumpId = null;
+  try {
+    if (free) {
+      if ((await nextBumpAt(env, ad.id)) > now()) return { ok: false, error: 'wait' };
+      // Take the weekly bump before posting, so a parallel request sees it at once.
+      bumpId = (await env.DB.prepare('INSERT INTO bumps (ad_id, user_id, created_at) VALUES (?, ?, ?)').bind(ad.id, ad.user_id, now()).run()).meta.last_row_id;
+    }
+    const fresh = await env.DB.prepare('SELECT * FROM ads WHERE id = ?').bind(ad.id).first();   // the caller's copy may be old
+    if (!fresh || fresh.status !== 'published') { if (bumpId) await env.DB.prepare('DELETE FROM bumps WHERE id = ?').bind(bumpId).run(); return { ok: false, error: 'state' }; }
+    // New post first, then the old one goes. If posting fails, the old post stays untouched.
+    const r = await sendPost(env, env.CHANNEL_ID, fresh, channelKeyboard(env, fresh.id));
+    if (!r.ids.length) { if (bumpId) await env.DB.prepare('DELETE FROM bumps WHERE id = ?').bind(bumpId).run(); return { ok: false, error: r.error || 'publish' }; }
+    await env.DB.prepare('UPDATE ads SET channel_msg_ids = ?, channel_kind = ?, published_at = ?, checked_at = ? WHERE id = ?').bind(JSON.stringify(r.ids), r.kind, now(), now(), fresh.id).run();
+    await removeFromChannel(env, fresh, { bumpedTo: r.kind === 'mixed' ? r.ids[r.ids.length - 1] : r.ids[0] });
+    return { ok: true, ids: r.ids };
+  } finally {
+    await env.DB.prepare('UPDATE ads SET bump_lock = NULL WHERE id = ?').bind(ad.id).run();
+  }
+}
+
+// Brings back an ad that was taken off by mistake (its channel post vanished): a new post in the channel, back on the site.
+export async function restoreAd(env, id, by) {
+  const ad = await env.DB.prepare('SELECT * FROM ads WHERE id = ?').bind(id).first();
+  if (!ad) return { ok: false, msg: 'Оголошення не знайдено' };
+  if (ad.status !== 'deleted') return { ok: false, msg: 'Відновити можна лише оголошення зі статусом «Видалено»' };
+  if (ad.expires_at && ad.expires_at <= now()) return { ok: false, msg: 'Строк оголошення вже минув' };
   const r = await sendPost(env, env.CHANNEL_ID, ad, channelKeyboard(env, ad.id));
-  if (!r.ids.length) return { ok: false, error: r.error || 'publish' };
-  await env.DB.prepare('UPDATE ads SET channel_msg_ids = ?, channel_kind = ?, published_at = ? WHERE id = ?').bind(JSON.stringify(r.ids), r.kind, now(), ad.id).run();
-  if (free) await env.DB.prepare('INSERT INTO bumps (ad_id, user_id, created_at) VALUES (?, ?, ?)').bind(ad.id, ad.user_id, now()).run();
-  return { ok: true, ids: r.ids };
+  if (!r.ids.length) return { ok: false, msg: 'Не вдалося опублікувати: ' + explainError(r.error) };
+  await env.DB.prepare("UPDATE ads SET status = 'published', channel_msg_ids = ?, channel_kind = ?, checked_at = ? WHERE id = ? AND status = 'deleted'").bind(JSON.stringify(r.ids), r.kind, now(), ad.id).run();
+  await logAction(env, by || 0, 'ad_restore', ad.user_id, `#${String(ad.id).padStart(8, '0')}`);
+  return { ok: true, msg: 'Відновлено: оголошення знову на сайті й у каналі', link: postLink(env, r.ids[0]) };
 }
 
 // ───────────────────────────── bot profile texts ─────────────────────────────

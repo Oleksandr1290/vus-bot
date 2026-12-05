@@ -440,6 +440,15 @@
   .wheel-rules summary{cursor:pointer;font-weight:700}
   #wheel-coupons{margin-top:16px}
   @media (max-width:719px){ .wheel-cols{grid-template-columns:1fr} }
+  .wheel-mode{display:flex;gap:6px;background:rgba(27,32,29,.07);border-radius:999px;padding:5px;margin:14px 0 4px;width:max-content;max-width:100%}
+  .wheel-mode button{border:0;background:transparent;font:600 15px var(--body);color:var(--ink);padding:10px 16px;border-radius:999px;cursor:pointer;min-height:44px}
+  .wheel-mode button[aria-pressed="true"]{background:var(--ink);color:#fff}
+  .wheel-mode button[data-mode="raffle"][aria-pressed="false"]{color:#8A5A00}
+  .raffle-head{background:#FFF6D6;border-radius:16px;padding:14px 18px;margin:12px 0 0}
+  .raffle-head h2{margin:0 0 4px;font-size:20px}
+  .raffle-head p{margin:2px 0;color:var(--graphite);font-size:15px}
+  .raffle-link{display:flex;gap:8px;max-width:520px;margin:0 auto 10px}
+  .raffle-link input{flex:1;min-width:0;font:15px var(--body);padding:10px 12px;border:1.5px solid #ccd;border-radius:12px}
   .wheel-intro{color:var(--graphite);font-size:16px;line-height:1.5;margin:6px 0 0;max-width:60ch}
   .fab[hidden]{display:none!important}
   .nav-wheel{font-weight:600;text-decoration:none;color:var(--ink);white-space:nowrap}

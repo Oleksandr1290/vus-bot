@@ -9,8 +9,9 @@ import { closeReport, applyBan, deleteReportedAd, RR_UA } from '../staff.js';
 import { publicAd, memberCounts } from './data.js';
 import { SUSPECT_KIND } from '../protect.js';
 import { chances, setChances, fund, addFund, sectors, decidePaid, unpin, weekSummary, winners, PRIZES, DEFAULT_CHANCES, wheelOn } from '../wheel.js';
-import { getCfg, setCfg } from '../common.js';
+import { getCfg, setCfg, bumpAd, restoreAd } from '../common.js';
 import { nyGet, nySet, nyActive, nySeason } from './newyear.js';
+import { raffleAdmin, createRaffle, endRaffle, activeRaffle, unshadow } from '../raffle.js';
 
 const REASONS = ['spam', 'forbidden', 'incomplete', 'duplicate', 'rules'];
 
@@ -129,6 +130,22 @@ export async function handleAdmin(env, request, path, owner, json, fail) {
     return json({ ok: true, msg: 'Відкріплено' });
   }
 
+  // 🎁 Premium raffle
+  if (path === '/api/admin/raffle') return json({ ok: true, ...(await raffleAdmin(env)) });
+  if (path === '/api/admin/raffle/create' && method === 'POST') {
+    const b = await body();
+    return json(await createRaffle(env, owner.id, b));
+  }
+  if (path === '/api/admin/raffle/end' && method === 'POST') {
+    const ra = await activeRaffle(env);
+    if (!ra) return json({ ok: false, msg: 'Активного розіграшу немає' });
+    return json(await endRaffle(env, ra.id, owner.id));
+  }
+  if (path === '/api/admin/raffle/unshadow' && method === 'POST') {
+    const b = await body();
+    return json(await unshadow(env, Number(b.user), owner.id));
+  }
+
   if (path === '/api/admin/newyear') {
     if (method === 'POST') {
       const s = await nySet(env, await body());
@@ -199,7 +216,7 @@ export async function handleAdmin(env, request, path, owner, json, fail) {
     return json({ ok: true, ad: await fullAd(env, ad) });
   }
 
-  m = path.match(/^\/api\/admin\/ad\/(\d+)\/(approve|reject|delete|extend|bump|star|ban)$/);
+  m = path.match(/^\/api\/admin\/ad\/(\d+)\/(approve|reject|delete|extend|bump|star|ban|undel)$/);
   if (m && method === 'POST') {
     const ad = await getAd(env, Number(m[1]));
     if (!ad) return fail('not_found', 404);
@@ -207,6 +224,10 @@ export async function handleAdmin(env, request, path, owner, json, fail) {
     const author = await getUser(env, ad.user_id);
     const who = esc(whoName(owner));
 
+    if (act === 'undel') {
+      const r = await restoreAd(env, ad.id, owner.id);
+      return json(r.ok ? { ok: true, msg: r.msg } : { ok: false, msg: r.msg });
+    }
     if (act === 'approve') {
       if (ad.status !== 'pending') return fail('state');
       const r = await publishAd(env, ad, owner.id);
@@ -247,10 +268,8 @@ export async function handleAdmin(env, request, path, owner, json, fail) {
     }
     if (act === 'bump') {
       if (ad.status !== 'published') return fail('state');
-      await removeFromChannel(env, ad);
-      const r = await sendPost(env, env.CHANNEL_ID, ad, channelKeyboard(env, ad.id));
-      if (!r.ids.length) return fail('publish', 500, { msg: r.error });
-      await env.DB.prepare('UPDATE ads SET channel_msg_ids = ?, channel_kind = ?, published_at = ? WHERE id = ?').bind(JSON.stringify(r.ids), r.kind, now(), ad.id).run();
+      const r = await bumpAd(env, ad, { free: false });
+      if (!r.ok) return fail(r.error === 'busy' ? 'busy' : 'publish', 500, { msg: r.error === 'busy' ? 'уже піднімається' : r.error });
       await logAction(env, owner.id, 'bump_ad', ad.user_id, `#${adNo(ad.id)} (сайт)`);
       return json({ ok: true, msg: 'Піднято нагору в каналі й на сайті' });
     }
