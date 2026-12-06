@@ -2,7 +2,7 @@
 
 import {
   tg, now, DAY, t, getUser, upsertUser, logEvent, logAction, getAd, publishAd, sendAdminCard, postLink,
-  removeFromChannel, send, sendSys, isOwner, normTags,
+  removeFromChannel, send, sendSys, sendHtml, esc, isOwner, normTags, refreshChannelPost, postHtml, plainLength,
 } from '../common.js';
 import { handleChats, newDeviceLogin } from './chat.js';
 import { handlePush, deletePushOf } from './push.js';
@@ -20,6 +20,7 @@ import { activeRaffle, raffleSectors, prizesLeft, raffleInfo, raffleSpin, raffle
 import { limitsFor, publicAd, oneAd, countryByName, tgContacts } from './data.js';
 import { LEVELS, BUMP_GAP, nextBumpAt, bumpAd } from '../common.js';
 import { placeAd } from '../geo.js';
+import { adTextViolation } from '../guard.js';
 
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
@@ -163,13 +164,16 @@ async function submitFromSite(env, request, u) {
   const replaceId = Number(f('replace')) || null;
   const old = replaceId ? await getAd(env, replaceId) : null;
   if (replaceId && (!old || old.user_id !== u.id)) return fail('not_found', 404);
+  // A published ad is edited in place (the channel post is edited, nothing is re-posted). Rejected / expired ads
+  // are posted again as new ones and follow the usual limits.
+  const inPlace = !!(old && old.status === 'published');
 
   if (!u.isStaff) {
     const m = await membership(env, u.id);
     if (!m.ch || !m.gr) return fail('membership', 403, { member: m });
     const lim = await limitsFor(env, u);
-    if (!old && lim.left <= 0) return fail('limit_day', 429, { nextAt: lim.nextAt, perDay: lim.perDay });
-    if (!old && lim.activeNow >= lim.active) return fail('limit_active', 429, { active: lim.active });
+    if (!inPlace && lim.left <= 0) return fail('limit_day', 429, { nextAt: lim.nextAt, perDay: lim.perDay });
+    if (!inPlace && lim.activeNow >= lim.active) return fail('limit_active', 429, { active: lim.active });
   }
 
   let title = '', body = '', price = 'none', contact = '';
@@ -200,12 +204,47 @@ async function submitFromSite(env, request, u) {
     if (!/^\+?[\d\s()\-]{7,20}$/.test(phone)) return fail('phone');
     parts.push(phone);
   }
+  if (!parts.length && old && old.contact) parts.push(old.contact); // editing: the contact stays as it was
   if (!parts.length) return fail('contact');
   contact = parts.join(' · ');
 
-  if (!old) {
+  if (!inPlace) {
     const cl = await contactLimit(env, u, contactKeys(env, contact, title, body), (await limitsFor(env, u)).lv);
     if (cl) return fail(cl.code === 'limit_day' ? 'limit_contact_day' : 'limit_contact_active', 429, { n: cl.n });
+  }
+
+  // ── edit in place ──
+  if (inPlace) {
+    const mapMode0 = f('site') === '0' ? null : f('map');
+    if (!u.isStaff) {
+      await env.DB.prepare('CREATE TABLE IF NOT EXISTS ad_edits (ad_id INTEGER NOT NULL, created_at INTEGER NOT NULL)').run();
+      const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM ad_edits WHERE ad_id = ? AND created_at > ?').bind(old.id, now() - DAY).first();
+      if (n && n.n >= 5) return fail('edit_limit', 429);
+      if (await adTextViolation(env, `${title}\n${body}`)) return fail('edit_bad');
+    }
+    const fresh = { ...old, country: country.ua, city, category: cat.key, subcat: sub.key, title, body, price, contact,
+      on_site: f('site') === '0' ? 0 : 1, tags: normTags(f('tags')).join(',') || null };
+    const cap = old.channel_kind === 'photo' || old.channel_kind === 'album' ? 1024 : 4096;
+    if (plainLength(postHtml(env, fresh, old.channel_kind)) > cap) return fail('edit_long', 400, { max: cap });
+    const r = await refreshChannelPost(env, fresh);
+    if (!r.ok && !/not modified/i.test(r.description || '')) return fail('edit_tg', 502);
+    await env.DB.prepare('UPDATE ads SET country = ?, city = ?, category = ?, subcat = ?, title = ?, body = ?, price = ?, contact = ?, on_site = ?, tags = ? WHERE id = ?')
+      .bind(fresh.country, fresh.city, fresh.category, fresh.subcat, fresh.title, fresh.body, fresh.price, fresh.contact, fresh.on_site, fresh.tags, old.id).run();
+    await env.DB.prepare('INSERT INTO ad_edits (ad_id, created_at) VALUES (?, ?)').bind(old.id, now()).run().catch(() => {});
+    let note = null;
+    if (mapMode0 === 'city' || mapMode0 === 'exact') {
+      const g = await placeAd(env, old.id, { country: country.ua, city, mode: mapMode0, addr: f('mapaddr').slice(0, 120) });
+      if (g.fellBack) note = g.mode ? 'fallback' : 'none';
+    } else {
+      await env.DB.prepare('UPDATE ads SET map_mode = NULL, lat = NULL, lon = NULL, map_addr = NULL WHERE id = ?').bind(old.id).run();
+    }
+    await afterSubmit(env, await getAd(env, old.id));
+    await logEvent(env, 'site_edit', u.id, old.id);
+    if (!u.isStaff && env.ADMIN_CHAT_ID) {
+      const ids = JSON.parse(old.channel_msg_ids || '[]');
+      await sendHtml(env, env.ADMIN_CHAT_ID, `✏️ Автор змінив оголошення <b>#${String(old.id).padStart(8, '0')}</b> «${esc(title.slice(0, 80))}» (пост змінено на місці)` + (ids.length ? `\n<a href="${postLink(env, ids[0])}">Відкрити пост</a>` : ''), { disable_web_page_preview: true });
+    }
+    return json({ ok: true, id: old.id, published: true, edited: true, mapNote: note });
   }
 
   const photos = [];
@@ -233,7 +272,6 @@ async function submitFromSite(env, request, u) {
   }
 
   if (old) {
-    if (old.status === 'published') await removeFromChannel(env, old);
     await env.DB.prepare("UPDATE ads SET status = 'deleted' WHERE id = ?").bind(old.id).run();
   }
 

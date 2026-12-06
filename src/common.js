@@ -505,7 +505,7 @@ export function buildPost(ad, env, opts = {}) {
     footer;
 }
 
-const plainLength = (html) => html.replace(/<[^>]+>/g, '').replace(/&(amp|lt|gt);/g, 'x').length;
+export const plainLength = (html) => html.replace(/<[^>]+>/g, '').replace(/&(amp|lt|gt);/g, 'x').length;
 
 export function channelKeyboard(env, adId) {
   const bot = env.BOT_USERNAME || 'vus_ua_bot';
@@ -656,16 +656,16 @@ export async function checkChannelAds(env, limit = 10) {
 // Re-renders the channel post in place (after the star changes).
 export async function refreshChannelPost(env, ad) {
   const ids = JSON.parse(ad.channel_msg_ids || '[]');
-  if (!ids.length) return;
+  if (!ids.length) return { ok: false, description: 'no post' };
   const html = postHtml(env, ad, ad.channel_kind);
   if (ad.channel_kind === 'preview') {
-    await tg(env, 'editMessageText', { chat_id: env.CHANNEL_ID, message_id: ids[0], text: html, parse_mode: 'HTML',
+    return tg(env, 'editMessageText', { chat_id: env.CHANNEL_ID, message_id: ids[0], text: html, parse_mode: 'HTML',
       reply_markup: channelKeyboard(env, ad.id), ...previewOpts(env, JSON.parse(ad.photos || '[]')[0]) });
   } else if (ad.channel_kind === 'text' || ad.channel_kind === 'mixed') {
-    await tg(env, 'editMessageText', { chat_id: env.CHANNEL_ID, message_id: ids[ids.length - 1], text: html, parse_mode: 'HTML',
+    return tg(env, 'editMessageText', { chat_id: env.CHANNEL_ID, message_id: ids[ids.length - 1], text: html, parse_mode: 'HTML',
       disable_web_page_preview: true, reply_markup: channelKeyboard(env, ad.id) });
   } else {
-    await tg(env, 'editMessageCaption', { chat_id: env.CHANNEL_ID, message_id: ids[0], caption: html, parse_mode: 'HTML',
+    return tg(env, 'editMessageCaption', { chat_id: env.CHANNEL_ID, message_id: ids[0], caption: html, parse_mode: 'HTML',
       ...(ad.channel_kind === 'photo' ? { reply_markup: channelKeyboard(env, ad.id) } : {}) });
   }
 }

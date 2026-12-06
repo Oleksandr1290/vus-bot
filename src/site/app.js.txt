@@ -297,7 +297,7 @@ function drawPost() {
       '<label class="full">' + tr('f_sub') + ' *<select id="f-sub" required><option value="">' + tr('f_sub_ph') + '</option>' +
         (cat.subs || []).map(function (sb) { return '<option value="' + sb.key + '"' + (state.psub === sb.key ? ' selected' : '') + '>' + esc(sb[li()] || sb.ua) + '</option>'; }).join('') + '</select></label>' + fields +
       '<label class="full">' + tr('f_tags') + '<input type="text" name="tags" maxlength="300" placeholder="' + tr('f_tags_ph') + '" value="' + esc(e && e.raw.tags ? e.raw.tags.split(',').map(function (x) { return x.replace(/_/g, ' '); }).join(', ') : '') + '"></label>' +
-      '<label class="full">' + tr('f_photos') + '<input type="file" name="photos" id="f-photos" accept="image/*" multiple style="display:none"><span class="drop" id="f-drop">📷 ' + tr('f_drop') + '</span><span class="hint">' + tr('f_photos_hint') + '</span><span class="previews" id="f-prev"></span></label>' +
+      (state.edit && state.edit.status === 'published' ? '<p class="hint full">' + tr('edit_photos_kept') + '</p>' : '<label class="full">' + tr('f_photos') + '<input type="file" name="photos" id="f-photos" accept="image/*" multiple style="display:none"><span class="drop" id="f-drop">📷 ' + tr('f_drop') + '</span><span class="hint">' + tr('f_photos_hint') + '</span><span class="previews" id="f-prev"></span></label>') +
       '<label class="full tick"><input type="checkbox" name="site" value="1" checked> ' + tr('f_site') + '</label>' +
       '<label class="full">' + tr('f_map') + '<select name="map" id="f-map">' +
         ['', 'city', 'exact'].map(function (v) { return '<option value="' + v + '"' + ((e ? e.raw.map : '') === v ? ' selected' : '') + '>' + tr('f_map_' + (v || 'no')) + '</option>'; }).join('') +
@@ -307,7 +307,7 @@ function drawPost() {
       '</form><p id="f-err" class="sub" style="color:#B3261E;margin:14px 0 0" hidden></p>' +
       '<div class="actions"><span></span><button class="btn" type="button" id="send">' + tr('send') + '</button></div>';
   } else {
-    body = '<div class="done"><div class="big">✓</div><h2>' + tr('done_t') + '</h2><p class="sub">' + (state.published ? tr('done_pub') : tr('done_p')) + '</p>' +
+    body = '<div class="done"><div class="big">✓</div><h2>' + (state.edited ? tr('edit_done_t') : tr('done_t')) + '</h2><p class="sub">' + (state.edited ? tr('edit_done') : state.published ? tr('done_pub') : tr('done_p')) + '</p>' +
       '<div class="actions" style="justify-content:center"><button class="ghost" type="button" id="again">' + tr('done_more') + '</button><button class="btn" type="button" data-cab>' + tr('cabinet') + '</button></div></div>';
   }
   $('post-sheet').innerHTML = head + body;
@@ -348,19 +348,19 @@ function submitPost() {
   } else if (text.length < 10) { err.textContent = tr('f_need'); err.hidden = false; return; }
   if (!state.contacts.ph) fd.delete('phone');
   var phoneVal = (fd.get('phone') || '').trim();
-  if (!((state.contacts.tg && state.me.nick) || (state.contacts.ph && phoneVal))) {
+  if (!((state.contacts.tg && state.me.nick) || (state.contacts.ph && phoneVal)) && !(state.edit && state.edit.contact)) {
     err.textContent = state.contacts.tg && !state.me.nick ? tr('f_nonick') : tr('err_contact'); err.hidden = false; return;
   }
   var btn = $('send'); btn.disabled = true; btn.textContent = tr('sending');
   api('/api/ads', { form: fd }).then(function (r) {
     btn.disabled = false; btn.textContent = tr('send');
-    if (r && r.ok) { state.published = r.published; state.step = 3; state.edit = null; refreshMe(); drawPost(); if (r.mapNote) toast(tr('map_' + r.mapNote)); return; }
+    if (r && r.ok) { state.published = r.published; state.edited = !!r.edited; state.step = 3; state.edit = null; refreshMe(); drawPost(); if (r.mapNote) toast(tr('map_' + r.mapNote)); return; }
     var e = r && r.error;
     if (e === 'membership') { state.member = r.member; state.step = 1; drawPost(); return; }
     if (e === 'auth') { state.me = null; state.step = 0; renderAuth(); drawPost(); return; }
     if (e === 'subcat') { err.textContent = tr('f_sub_need'); err.hidden = false; return; }
     if (e === 'prepay') { err.textContent = tr('f_noprepay_need'); err.hidden = false; return; }
-    err.textContent = e === 'phone' ? tr('err_phone') : e === 'contact' ? tr('err_contact') : e === 'photo_big' ? tr('err_big') : e === 'limit_day' ? tr('limit_none', { n: Math.max(1, Math.ceil(((r.nextAt || 0) * 1000 - Date.now()) / 3600000)) })
+    err.textContent = e === 'phone' ? tr('err_phone') : e === 'contact' ? tr('err_contact') : e === 'edit_limit' ? tr('edit_limit') : e === 'edit_bad' ? tr('edit_bad') : e === 'edit_long' ? tr('edit_long', { n: r.max || 1024 }) : e === 'edit_tg' ? tr('edit_tg') : e === 'photo_big' ? tr('err_big') : e === 'limit_day' ? tr('limit_none', { n: Math.max(1, Math.ceil(((r.nextAt || 0) * 1000 - Date.now()) / 3600000)) })
       : e === 'limit_active' ? tr('limit_active', { n: r.active })
       : e === 'limit_contact_day' ? tr('limit_contact_day', { n: r.n }) : e === 'limit_contact_active' ? tr('limit_contact_active', { n: r.n }) : e === 'text' || e === 'contact' || e === 'fields' ? tr('f_need') : tr('err');
     err.hidden = false;

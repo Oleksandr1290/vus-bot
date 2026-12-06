@@ -245,6 +245,15 @@ async function hasForeignChannelMention(env, text, entities) {
   return false;
 }
 
+// Text of an ad edited by its author: foreign links and stop words are not allowed (same rules as the chat).
+export async function adTextViolation(env, text) {
+  if (text && hasForeignLink(env, text, [])) return 'links';
+  const low = String(text || '').toLowerCase();
+  const norm = normalizeText(text || '');
+  if ((await getStopWords(env)).some((w) => low.includes(w) || norm.includes(w))) return 'stopword';
+  return null;
+}
+
 async function violationOf(env, msg) {
   const text = msg.text || msg.caption || '';
   const entities = msg.entities || msg.caption_entities || [];
