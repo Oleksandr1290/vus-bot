@@ -416,11 +416,18 @@ export async function sysNote(env, uid, text, link = null) {
     await env.DB.prepare('INSERT INTO sys_notes (user_id, text, link, created_at) VALUES (?, ?, ?, ?)').bind(Number(uid), clean, link, now()).run();
   } catch (e) { console.log('sysNote', e.message); }
 }
-// The same message in the bot and in the website's service chat. link: '/ad/123', '#cab', '#killall' or null.
-export async function sendSys(env, uid, text, extra = {}, link = null) {
-  const r = await send(env, uid, text, extra);
+// Service chat + push to the installed app. Returns how many devices got the push.
+export async function sysPush(env, uid, text, link = null) {
   await sysNote(env, uid, text, link);
-  return r;
+  const { sendPush, linkUrl } = await import('./site/push.js');
+  return sendPush(env, uid, { title: 'ВУС', body: String(text || '').replace(/<[^>]+>/g, ''), url: linkUrl(link), tag: link || 'sys' });
+}
+// The same message in the bot, in the website's service chat and as a push. link: '/ad/123', '#cab', '#killall' or null.
+// If the push reached the person's phone and the bot message has no buttons, the bot stays quiet (no double notices).
+export async function sendSys(env, uid, text, extra = {}, link = null) {
+  const pushed = await sysPush(env, uid, text, link);
+  if (pushed > 0 && !(extra && extra.reply_markup)) return { ok: true, pushed };
+  return send(env, uid, text, extra);
 }
 
 export const showMenu = (env, user, key = 'menu_hint') =>

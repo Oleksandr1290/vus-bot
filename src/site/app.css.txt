@@ -663,3 +663,20 @@
     .vc-form{padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
     .vc-m{max-width:86%}
   }
+
+  /* ── 📲 застосунок: встановлення і сповіщення ── */
+  .nav-install{border:1.5px solid var(--line);background:var(--paper);color:#1B201D;border-radius:999px;padding:6px 12px;font:600 13px var(--body);cursor:pointer;white-space:nowrap}
+  .nav-install[hidden]{display:none}
+  .push-ask{position:fixed;left:12px;right:12px;bottom:calc(78px + env(safe-area-inset-bottom));z-index:35;background:var(--paper);color:#1B201D;padding:14px 16px;display:grid;grid-template-columns:auto 1fr;gap:6px 12px;align-items:start;box-shadow:0 18px 34px -14px rgba(0,0,0,.55);max-width:460px;margin:0 auto}
+  .push-ask[hidden]{display:none}
+  .push-ask>span{font-size:26px;line-height:1}
+  .push-ask p{margin:0;font-size:15px}
+  .push-ask div{grid-column:1/-1;display:flex;gap:10px;justify-content:flex-end}
+  @media (min-width:761px){ .push-ask{bottom:24px;left:auto;right:24px} }
+  .push-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:14px 0 4px;padding:12px 14px;border:1.5px dashed #C9D0C5}
+  .push-row:empty{display:none}
+  .app-steps{margin:10px 0;padding-left:22px;display:grid;gap:8px}
+  .app-ic{display:flex;align-items:center;gap:12px;margin-top:14px}
+  .app-ic img{border-radius:16px}
+  .app-ic b{font:400 20px var(--display)}
+  @media (display-mode: standalone){ .nav-install{display:none!important} }

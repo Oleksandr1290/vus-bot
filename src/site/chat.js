@@ -2,7 +2,8 @@
 // Plus the read-only service chat «ВУС ✔ · службові сповіщення» (texts come from sysNote() in common.js).
 // Delivery is by short polling (no extra Cloudflare settings needed). The bot tells people about new messages.
 
-import { now, DAY, send, getUser, getAd, logEvent, isOwner, SYS_SQL, sysNote } from '../common.js';
+import { now, DAY, send, getUser, getAd, logEvent, isOwner, SYS_SQL, sysPush } from '../common.js';
+import { sendPush, deletePushOf } from './push.js';
 import { membership } from '../community.js';
 import { createReport } from '../staff.js';
 import { priceText } from '../data.js';
@@ -172,8 +173,13 @@ async function sendMsg(env, u, c, text) {
   // Tell the other side through the bot, unless they are looking at the chat right now.
   const away = (c[o + '_active'] || 0) < t - ONLINE;
   const quiet = (c[o + '_notified'] || 0) < t - NOTIFY_GAP || c[o + '_unread'] === 0;
-  if (away && quiet) {
-    const pid = o === 'b' ? c.buyer_id : c.seller_id;
+  const pid = o === 'b' ? c.buyer_id : c.seller_id;
+  // The installed app gets every message as a push (one notification per chat, replaced by the newest).
+  let pushed = 0;
+  if (away) {
+    pushed = await sendPush(env, pid, { title: '💬 ' + person(u, u.isStaff, env).name, body: risk ? '⚠️ ' + adNo(c.ad_id) : text.slice(0, 200), url: `/chats?c=${c.id}`, tag: 'chat-' + c.id });
+  }
+  if (away && quiet && !pushed) {
     const peer = await getUser(env, pid);
     const L = (peer && peer.lang) || 'ua';
     const from = person(u, u.isStaff, env).name;
@@ -233,7 +239,7 @@ export async function newDeviceLogin(env, user, vh, where) {
   }[L] || '';
   const btn = { ua: '🚫 Це не я', ru: '🚫 Это не я', en: '🚫 Not me' }[L] || '🚫 Це не я';
   await send(env, user.id, text, { reply_markup: { inline_keyboard: [[{ text: btn, callback_data: 'sec:killall' }]] } }).catch(() => {});
-  await sysNote(env, user.id, text, '#killall');
+  await sysPush(env, user.id, text, '#killall');
   return true;
 }
 
@@ -295,4 +301,5 @@ export async function deleteChatsOf(env, uid) {
     env.DB.prepare('DELETE FROM sys_seen WHERE user_id = ?').bind(uid),
     env.DB.prepare('DELETE FROM known_devices WHERE user_id = ?').bind(uid),
   ]);
+  await deletePushOf(env, uid);
 }

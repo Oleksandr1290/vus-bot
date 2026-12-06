@@ -4,6 +4,8 @@ import { tg, getSetting, logEvent } from '../common.js';
 import { donationsOn } from '../community.js';
 import { handleApi, currentUser, refreshPhoto } from './api.js';
 import { activeAds, oneAd, publicAd, fxRates, memberCounts, weekCounts, popularCombos, subCombos, parseLanding, authorByPid } from './data.js';
+import { ICONS } from './icons.js';
+import SW_JS from './sw.js.txt';
 import { homePage, adPage, docPage, sitemap, adminPage, wheelPage, authorPage, mapPage, chatsPage, ASSET_VERSION } from './page.js';
 import { SITE_T } from './i18n.js';
 import { curators } from '../team.js';
@@ -85,6 +87,38 @@ export async function handleSite(request, env, ctx) {
     return new Response(NY_JS, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'public, max-age=31536000, immutable' } });
   }
   if (path.startsWith('/img/')) return photo(env, request, path.slice(5), ctx);
+  // ── installable app (PWA) ──
+  if (path === '/manifest.webmanifest') {
+    return new Response(JSON.stringify({
+      name: 'ВУС — Вільна Українська Спільнота', short_name: 'ВУС', id: '/', start_url: '/?src=app', scope: '/', display: 'standalone',
+      background_color: '#0E1A33', theme_color: '#0E1A33', lang: 'uk', description: 'Безкоштовні оголошення українців в Україні та за кордоном',
+      icons: [
+        { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+        { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      ],
+      shortcuts: [
+        { name: 'Чати', url: '/chats', icons: [{ src: '/icon-192.png', sizes: '192x192' }] },
+        { name: 'Подати оголошення', url: '/?post=1', icons: [{ src: '/icon-192.png', sizes: '192x192' }] },
+      ],
+    }), { headers: { 'content-type': 'application/manifest+json; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
+  }
+  if (path === '/sw.js') {
+    return new Response(SW_JS, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache', 'service-worker-allowed': '/' } });
+  }
+  if (ICONS[path]) {
+    const bin = Uint8Array.from(atob(ICONS[path]), (c) => c.charCodeAt(0));
+    return new Response(bin, { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=604800' } });
+  }
+  if (path === '/offline') {
+    return new Response(`<!doctype html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0E1A33"><title>Немає інтернету · ВУС</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0E1A33;color:#EEF2F7;font:17px/1.5 system-ui,sans-serif;text-align:center;padding:24px;box-sizing:border-box}
+.n{background:#fff;color:#1B201D;max-width:340px;padding:28px 24px 22px;position:relative;box-shadow:0 18px 30px -18px rgba(0,0,0,.6);transform:rotate(-1deg)}
+.n:before{content:"";position:absolute;top:-12px;left:50%;width:84px;height:24px;margin-left:-42px;background:rgba(255,255,255,.6);transform:rotate(-3deg)}
+b{display:block;font:900 30px/1.1 Arial Black,Arial,sans-serif;color:#1D6B4C;margin-bottom:10px}button{margin-top:16px;border:0;border-radius:12px;padding:12px 20px;font:600 16px system-ui;background:#1D6B4C;color:#fff}</style></head>
+<body><div class="n"><b>ВУС</b>Немає інтернету.<br>Перевірте зв’язок і спробуйте ще раз.<br><button onclick="location.reload()">Спробувати знову</button></div></body></html>`,
+      { headers: { 'content-type': 'text/html; charset=utf-8' } });
+  }
   // Google Search Console: proof of ownership for ogoloshennya.qr-tools.net (keep it, Google rechecks it).
   if (path === '/google840eec95ef4de412.html') {
     return new Response('google-site-verification: google840eec95ef4de412.html', { headers: { 'content-type': 'text/html; charset=utf-8' } });

@@ -205,6 +205,7 @@ function afterLogin(r) {
         if (m && m.ok && !m.user) { toast(tr('login_cookie')); api('/api/diag', { body: { stage: 'cookie_lost', why: m.why } }); }
       });
     }, 1200);
+    if (typeof pushAsk === 'function') setTimeout(pushAsk, 800);
     if (D.page === 'chats') { if ($('dlg-post').open) $('dlg-post').close(); location.reload(); return; }
     if (D.page === 'wheel') { if ($('dlg-post').open) $('dlg-post').close(); if (window.loadWheel) window.loadWheel(); return; }
     if ($('dlg-post').open) { state.step = state.member && state.member.ch && state.member.gr ? 2 : 1; drawPost(); }
@@ -438,11 +439,12 @@ function openCab() {
       }).join('') : '<p class="sub">' + tr('al_empty') + '</p>';
     }
     $('cab-sheet').innerHTML = closeBtn() + '<h2>' + tr('cabinet') + '</h2><p class="sub">' + tr('hello') + ' ' + esc(state.me.name) + (state.me.nick ? ' · @' + esc(state.me.nick) : '') + '</p>' +
-      '<div class="cab-tabs" role="group">' + tabs + '</div>' + body + '<div class="actions"><a class="btn" href="/chats">' + tr('ch_my') + ' <i class="ubadge" data-unread hidden></i></a>' + (state.me.owner ? '<a class="btn" href="/admin">' + tr('admin') + '</a>' : '') + '<button class="ghost" type="button" id="logout">' + tr('logout') + '</button><button class="ghost" type="button" id="logout-all">' + tr('logout_all') + '</button></div>';
+      '<div class="cab-tabs" role="group">' + tabs + '</div>' + body + '<div class="push-row" id="push-row"></div><div class="actions"><a class="btn" href="/chats">' + tr('ch_my') + ' <i class="ubadge" data-unread hidden></i></a>' + (state.me.owner ? '<a class="btn" href="/admin">' + tr('admin') + '</a>' : '') + '<button class="ghost" type="button" id="logout">' + tr('logout') + '</button><button class="ghost" type="button" id="logout-all">' + tr('logout_all') + '</button></div>';
     if (typeof chPollUnread === 'function') chPollUnread();
+    if (typeof pushRow === 'function') pushRow();
     if ($('copy-link')) $('copy-link').onclick = function () { try { navigator.clipboard.writeText($('ref-link').value); } catch (e) {} toast(tr('copied')); };
     $('logout-all').onclick = function () { if (!confirm(tr('logout_all_q'))) return; try { localStorage.removeItem('vus_in'); } catch (e) { /* ignore */ } api('/api/logout-all', { body: {} }).then(function () { state.me = null; state.my = null; $('dlg-cab').close(); renderAuth(); toast(tr('logout_all_done')); }); };
-    $('logout').onclick = function () { try { localStorage.removeItem('vus_in'); } catch (e) { /* ignore */ } api('/api/logout', { body: {} }).then(function () { state.me = null; state.my = null; $('dlg-cab').close(); renderAuth(); }); };
+    $('logout').onclick = function () { try { localStorage.removeItem('vus_in'); } catch (e) { /* ignore */ } pushOff().then(function () { return api('/api/logout', { body: {} }); }).then(function () { state.me = null; state.my = null; $('dlg-cab').close(); renderAuth(); }); };
   };
   openCab.draw = draw;
   draw();
@@ -1468,9 +1470,96 @@ function chReport(id) {
 }
 if (D.page === 'ad' && D.ad && $('chat-seller')) $('chat-seller').onclick = function () { chOpenAd(D.ad.id); };
 
+// ── 📲 the installable app (PWA): install button, push notifications ──
+var APP = { prompt: null };
+function isStandalone() { return (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; }
+var IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+var IS_MOBILE = IS_IOS || /Android/i.test(navigator.userAgent);
+if ('serviceWorker' in navigator && D.page !== 'admin') navigator.serviceWorker.register('/sw.js').catch(function () { /* no app features */ });
+(function () { var m = document.querySelector('meta[name="theme-color"]'); if (m && !document.body.classList.contains('ny-night')) m.setAttribute('content', '#E4E8E1'); })();
+function appBtn() { var b = $('app-install'); if (b) b.hidden = isStandalone() || !IS_MOBILE; }
+window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); APP.prompt = e; appBtn(); });
+window.addEventListener('appinstalled', function () { APP.prompt = null; appBtn(); toast(tr('app_done')); });
+appBtn();
+function appHelp() {
+  var ios = IS_IOS;
+  $('app-sheet').innerHTML = closeBtn() + '<h2>' + tr(ios ? 'app_ios_t' : 'app_android_t') + '</h2>' +
+    '<ol class="app-steps">' + (ios ? '<li>' + tr('app_ios_1') + '</li><li>' + tr('app_ios_2') + '</li><li>' + tr('app_ios_3') + '</li>' : '<li>' + tr('app_android_1') + '</li><li>' + tr('app_android_2') + '</li>') + '</ol>' +
+    (ios ? '<p class="sub">' + tr('app_ios_safari') + '</p>' : '') +
+    '<div class="app-ic"><img src="/icon-192.png" alt="" width="72" height="72"><b>ВУС</b></div>';
+  openDlg('dlg-app');
+}
+document.addEventListener('click', function (e) {
+  if (!e.target.closest('#app-install,[data-app-install]')) return;
+  if (APP.prompt) { APP.prompt.prompt(); APP.prompt.userChoice.then(function () { APP.prompt = null; appBtn(); }); }
+  else appHelp();
+});
+
+function pushSupported() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+function u8(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; var b = atob(s), a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; }
+function pushSubscribe(hello) {
+  return navigator.serviceWorker.ready.then(function (reg) {
+    return api('/api/push/key').then(function (k) {
+      if (!k || !k.key) throw new Error('key');
+      return reg.pushManager.getSubscription().then(function (sub) {
+        return sub || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8(k.key) });
+      });
+    });
+  }).then(function (sub) { return api('/api/push/sub', { body: { sub: sub.toJSON(), hello: hello ? tr('push_hello') : undefined } }); });
+}
+function pushOff() {
+  if (!pushSupported()) return Promise.resolve();
+  return navigator.serviceWorker.getRegistration().then(function (reg) {
+    if (!reg) return;
+    return reg.pushManager.getSubscription().then(function (sub) {
+      if (!sub) return;
+      return api('/api/push/sub', { body: { sub: sub.toJSON(), on: false } }).then(function () { return sub.unsubscribe(); });
+    });
+  }).catch(function () { /* ignore */ });
+}
+function pushTurnOn(btn) {
+  if (IS_IOS && !isStandalone()) { toast(tr('push_ios_install')); appHelp(); return Promise.resolve(false); }
+  return Notification.requestPermission().then(function (p) {
+    if (p !== 'granted') { toast(tr('push_denied')); return false; }
+    return pushSubscribe(true).then(function () { return true; });
+  }).catch(function () { toast(tr('push_denied')); return false; });
+}
+// Right after login: ask (our own banner first, the browser's prompt after a tap). Already allowed → sync quietly.
+function pushAsk() {
+  var box = $('push-ask');
+  if (!state.me || !pushSupported() || !box) return;
+  if (Notification.permission === 'granted') { pushSubscribe(false).catch(function () { /* ignore */ }); return; }
+  if (Notification.permission === 'denied') return;
+  if (IS_IOS && !isStandalone()) return;
+  try { var later = Number(localStorage.getItem('vus_push_later') || 0); if (Date.now() - later < 3 * 86400000) return; } catch (e) { /* ignore */ }
+  box.innerHTML = '<span>🔔</span><p>' + tr('push_ask') + '</p><div><button class="btn" type="button" id="push-yes">' + tr('push_on_btn') + '</button><button class="ghost" type="button" id="push-no">' + tr('push_later') + '</button></div>';
+  box.hidden = false;
+  $('push-yes').onclick = function () { box.hidden = true; pushTurnOn(); };
+  $('push-no').onclick = function () { box.hidden = true; try { localStorage.setItem('vus_push_later', String(Date.now())); } catch (e) { /* ignore */ } };
+}
+// The switch in "My account".
+function pushRow() {
+  var row = $('push-row'); if (!row) return;
+  if (!pushSupported() || (IS_IOS && !isStandalone())) {
+    row.innerHTML = IS_MOBILE && !isStandalone() ? '<span>' + tr('push_dev') + '</span><button class="ghost" type="button" data-app-install>📲 ' + tr('app_install') + '</button>' : '';
+    return;
+  }
+  navigator.serviceWorker.ready.then(function (reg) { return reg.pushManager.getSubscription(); }).then(function (sub) {
+    var on = !!sub && Notification.permission === 'granted';
+    row.innerHTML = '<span>' + tr('push_dev') + ': <b>' + tr(on ? 'push_state_on' : 'push_state_off') + '</b></span><button class="ghost" type="button" id="push-tg">' + tr(on ? 'push_turn_off' : 'push_turn_on') + '</button>';
+    $('push-tg').onclick = function () {
+      if (on) pushOff().then(function () { toast(tr('push_off_done')); pushRow(); });
+      else pushTurnOn().then(function () { pushRow(); });
+    };
+  });
+}
+
 renderAll();
 refreshMe().then(function (r) {
   chStart(); if (CH.pageStart) CH.pageStart();
+  pushAsk();
+  var qp = new URLSearchParams(location.search);
+  if (qp.get('cab') === '1') openCab(); else if (qp.get('post') === '1') openPost();
   if (D.page === 'ad' && D.ad && D.ad.au && state.me && state.me.pub === D.ad.au.id && $('chat-seller')) $('chat-seller').parentNode.hidden = true;
   // Was logged in on this device before, but the site no longer recognises it: report why (once a day).
   var was = false; try { was = localStorage.getItem('vus_in') === '1'; } catch (e) { /* ignore */ }

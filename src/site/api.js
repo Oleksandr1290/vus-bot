@@ -5,6 +5,7 @@ import {
   removeFromChannel, send, sendSys, isOwner, normTags,
 } from '../common.js';
 import { handleChats, newDeviceLogin } from './chat.js';
+import { handlePush, deletePushOf } from './push.js';
 import { handleAdmin } from './admin.js';
 import { contactKeys, contactLimit, afterSubmit, flagSuspect } from '../protect.js';
 import { parsePrice, categoryByKey, subcatByKey, COUNTRIES } from '../data.js';
@@ -387,7 +388,7 @@ export async function handleApi(env, request, path) {
 
   if (path === '/api/logout' && method === 'POST') return json({ ok: true }, 200, { 'set-cookie': clearSessionCookie() });
   if (path === '/api/logout-all' && method === 'POST') {
-    if (u) await env.DB.prepare('UPDATE users SET sess_ver = sess_ver + 1 WHERE id = ?').bind(u.id).run();
+    if (u) { await env.DB.prepare('UPDATE users SET sess_ver = sess_ver + 1 WHERE id = ?').bind(u.id).run(); await deletePushOf(env, u.id); }
     return json({ ok: true }, 200, { 'set-cookie': clearSessionCookie() });
   }
   if (path === '/api/me') {
@@ -453,6 +454,7 @@ export async function handleApi(env, request, path) {
   if (!u) return fail('auth', 401);
   if (u.banned) return fail('banned', 403);
 
+  if (path.startsWith('/api/push/')) return handlePush(env, request, path, u, json, fail, body);
   if (path === '/api/chats' || path.startsWith('/api/chats/') || path === '/api/sys') return handleChats(env, request, path, u, json, fail, body);
   if (path === '/api/membership') return json({ ok: true, member: u.isStaff ? { ch: true, gr: true } : await membership(env, u.id) });
   if (path === '/api/ads' && method === 'POST') return submitFromSite(env, request, u);

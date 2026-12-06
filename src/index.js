@@ -4,7 +4,7 @@ import {
   tg, esc, now, fmtDate, t, DAY, AD_LIFETIME, LIMIT_PER_DAY, LIMIT_ACTIVE, MAX_PHOTOS, LINK_RE,
   ensureSchema, upsertUser, getUser, getSession, setSession, clearSession, getAd,
   isOwner, isStaffId, logAction, logEvent,
-  menuFor, navRow, pairs, send, sendSys, sysNote, sendHtml, showMenu, removeButtons, answer, whoName,
+  menuFor, navRow, pairs, send, sendSys, sysPush, sendHtml, showMenu, removeButtons, answer, whoName,
   sendPost, removeFromChannel, publishAd, postLink, adminCard, modButtons, sendAdminCard, channelKeyboard,
   adNo, normTags, tagList, tagsLine, checkChannelAds, categoryLabel, groupId,
 } from './common.js';
@@ -975,7 +975,7 @@ async function runCron(env) {
   for (const ad of soon.results) {
     const u = await getUser(env, ad.user_id);
     if (u) {
-      await sysNote(env, u.id, t(u.lang, 'expire_soon', { id: ad.id, title: ad.title }), '#cab');
+      await sysPush(env, u.id, t(u.lang, 'expire_soon', { id: ad.id, title: ad.title }), '#cab');
       await send(env, u.id, t(u.lang, 'expire_soon', { id: ad.id, title: ad.title }), {
         reply_markup: { inline_keyboard: [[{ text: t(u.lang, 'extend'), callback_data: `my:ext:${ad.id}` }]] },
       });

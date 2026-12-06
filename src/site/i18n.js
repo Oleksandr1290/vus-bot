@@ -2,6 +2,14 @@
 
 export const SITE_T = {
 ua: {
+  app_install: 'Встановити ВУС', app_ios_t: 'Встановіть ВУС на iPhone', app_ios_1: 'Натисніть кнопку «Поділитися» внизу Safari (квадрат зі стрілкою ⬆️).',
+  app_ios_2: 'Прокрутіть і оберіть «На екран "Додому"».', app_ios_3: 'Натисніть «Додати». Іконка ВУС з’явиться на екрані, як звичайний застосунок.',
+  app_ios_safari: 'Якщо ви відкрили сайт усередині Telegram чи Instagram, спершу відкрийте його в Safari (⋯ → «Відкрити в Safari»).',
+  app_android_t: 'Встановіть ВУС', app_android_1: 'Відкрийте меню браузера ⋮ угорі праворуч.', app_android_2: 'Оберіть «Встановити застосунок» або «Додати на головний екран».',
+  app_done: 'Готово! ВУС тепер на вашому екрані.', push_ask: 'Увімкнути сповіщення? Нові повідомлення в чатах і новини про ваші оголошення приходитимуть одразу.',
+  push_on_btn: 'Увімкнути', push_later: 'Пізніше', push_hello: '🔔 Сповіщення увімкнено. Тепер ви нічого не пропустите!', push_denied: 'Сповіщення заблоковані в налаштуваннях браузера. Дозвольте їх для цього сайту.',
+  push_ios_install: 'На iPhone сповіщення працюють у встановленому застосунку: спершу встановіть ВУС на екран «Додому».',
+  push_dev: '🔔 Сповіщення на цьому пристрої', push_state_on: 'увімкнено', push_state_off: 'вимкнено', push_turn_on: 'Увімкнути', push_turn_off: 'Вимкнути', push_off_done: 'Сповіщення на цьому пристрої вимкнено',
   nav_chats: 'Чати', tabs_label: 'Розділи', tb_home: 'Головна', tb_map: 'Карта', tb_post: 'Подати', tb_chats: 'Чати', tb_cab: 'Кабінет',
   ch_title: 'Чати', ch_pick: 'Оберіть розмову зі списку', ch_write: 'Написати продавцю', ch_ph: 'Повідомлення', ch_send: 'Надіслати',
   ch_online: 'у мережі', ch_typing: 'друкує…', ch_report: 'Поскаржитися', ch_block: 'Заблокувати', ch_unblock: 'Розблокувати',
@@ -165,6 +173,14 @@ ru: {
   title_land: '{x} — объявления украинцев | ВУС', land_in: '{a} — {b}',
 },
 en: {
+  app_install: 'Install VUS', app_ios_t: 'Install VUS on iPhone', app_ios_1: 'Tap the Share button at the bottom of Safari (square with an arrow ⬆️).',
+  app_ios_2: 'Scroll and choose “Add to Home Screen”.', app_ios_3: 'Tap “Add”. The VUS icon appears on your screen like a normal app.',
+  app_ios_safari: 'If you opened the site inside Telegram or Instagram, open it in Safari first (⋯ → “Open in Safari”).',
+  app_android_t: 'Install VUS', app_android_1: 'Open the browser menu ⋮ at the top right.', app_android_2: 'Choose “Install app” or “Add to Home screen”.',
+  app_done: 'Done! VUS is now on your screen.', push_ask: 'Turn on notifications? New chat messages and news about your ads will arrive right away.',
+  push_on_btn: 'Turn on', push_later: 'Later', push_hello: '🔔 Notifications are on. You won’t miss a thing!', push_denied: 'Notifications are blocked in your browser settings. Allow them for this site.',
+  push_ios_install: 'On iPhone, notifications work in the installed app: add VUS to your Home Screen first.',
+  push_dev: '🔔 Notifications on this device', push_state_on: 'on', push_state_off: 'off', push_turn_on: 'Turn on', push_turn_off: 'Turn off', push_off_done: 'Notifications on this device are off',
   nav_chats: 'Chats', tabs_label: 'Sections', tb_home: 'Home', tb_map: 'Map', tb_post: 'Post', tb_chats: 'Chats', tb_cab: 'Account',
   ch_title: 'Chats', ch_pick: 'Pick a conversation from the list', ch_write: 'Message the seller', ch_ph: 'Message', ch_send: 'Send',
   ch_online: 'online', ch_typing: 'typing…', ch_report: 'Report', ch_block: 'Block', ch_unblock: 'Unblock',

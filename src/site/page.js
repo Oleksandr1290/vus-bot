@@ -6,7 +6,7 @@ import { tt } from './i18n.js';
 import { DOCS } from './docs.js';
 import { CURRENCY, cityLatin, slug } from './data.js';
 
-export const ASSET_VERSION = '31';
+export const ASSET_VERSION = '32';
 
 const catName = (lang, key) => { const c = categoryByKey(key); return c ? (c[lang] || c.ua).replace(/^\S+\s/, '') : key; };
 const subName = (lang, cat, sub) => { const s = subcatByKey(cat, sub); return s ? (s[lang] || s.ua) : ''; };
@@ -68,6 +68,7 @@ function header(lang) {
   <nav>
     <a class="hide-s" href="/#how" data-t="nav_how">${tt(lang, 'nav_how')}</a>
     <a class="nav-wheel" href="/koleso">🎡 <span data-t="nav_wheel">${tt(lang, 'nav_wheel')}</span></a>
+    <button class="nav-install" type="button" id="app-install" hidden>📲 <span data-t="app_install">${tt(lang, 'app_install')}</span></button>
     <a class="nav-chats" href="/chats" hidden>💬 <span data-t="nav_chats">${tt(lang, 'nav_chats')}</span><i class="ubadge" data-unread hidden></i></a>
     <div class="lang" role="group" aria-label="Мова / Language">${lb('ua', 'UA')}${lb('en', 'EN')}</div>
     <span id="auth"><button class="tg-login" type="button" data-login>${TG_ICON}<span data-t="login">${tt(lang, 'login')}</span></button></span>
@@ -98,6 +99,8 @@ function footer(lang, env) {
   <a class="tb" href="/chats" data-tb="/chats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span data-t="tb_chats">${tt(lang, 'tb_chats')}</span><i class="ubadge" data-unread hidden></i></a>
   <button class="tb" type="button" data-cab data-tb="cab"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span data-t="tb_cab">${tt(lang, 'tb_cab')}</span></button>
 </nav>
+<dialog id="dlg-app"><div class="sheet" id="app-sheet"></div></dialog>
+<div class="push-ask" id="push-ask" hidden></div>
 <dialog id="dlg-chatrep"><div class="sheet" id="chatrep-sheet"></div></dialog>
 <dialog id="dlg-post"><div class="sheet" id="post-sheet"></div></dialog>
 <dialog id="dlg-cab"><div class="sheet" id="cab-sheet"></div></dialog>
@@ -114,7 +117,14 @@ export function layout(env, { lang, title, desc, path, ogImage, body, data, noin
 <html lang="${lang === 'ua' ? 'uk' : lang}">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0E1A33">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ВУС">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(desc)}">
 <link rel="canonical" href="${site}${path}">
