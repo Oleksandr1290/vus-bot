@@ -85,6 +85,10 @@ export async function handleSite(request, env, ctx) {
     return new Response(NY_JS, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'public, max-age=31536000, immutable' } });
   }
   if (path.startsWith('/img/')) return photo(env, request, path.slice(5), ctx);
+  // Google Search Console: proof of ownership for ogoloshennya.qr-tools.net (keep it, Google rechecks it).
+  if (path === '/google840eec95ef4de412.html') {
+    return new Response('google-site-verification: google840eec95ef4de412.html', { headers: { 'content-type': 'text/html; charset=utf-8' } });
+  }
   if (path === '/robots.txt') {
     return new Response(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\nSitemap: ${env.SITE_URL || ''}/sitemap.xml\n`, { headers: { 'content-type': 'text/plain' } });
   }

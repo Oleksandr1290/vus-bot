@@ -638,7 +638,7 @@
     .fab{display:none!important}
     body{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
     .tabbar{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:30;height:calc(66px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);
-      background:rgba(255,255,255,.96);border-top:1.5px solid #D6DCD2;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+      background:#fff;border-top:1.5px solid #D6DCD2;contain:layout paint;transform:translateZ(0)}
     .tabbar[hidden]{display:none}
     .tb{border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font:600 11px var(--body);color:#545E57;position:relative;cursor:pointer;text-decoration:none;padding:0;min-height:0}
     .tb svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
