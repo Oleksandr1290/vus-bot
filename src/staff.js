@@ -1089,6 +1089,14 @@ export async function onGroupEdit(env, msg) {
   }
 }
 
+const SERVICE_KEYS = [
+  'new_chat_members', 'left_chat_member', 'pinned_message', 'new_chat_title', 'new_chat_photo',
+  'delete_chat_photo', 'message_auto_delete_timer_changed', 'video_chat_scheduled', 'video_chat_started',
+  'video_chat_ended', 'video_chat_participants_invited', 'chat_background_set', 'boost_added',
+  'forum_topic_created', 'forum_topic_edited', 'forum_topic_closed', 'forum_topic_reopened',
+  'general_forum_topic_hidden', 'general_forum_topic_unhidden', 'write_access_allowed',
+];
+
 export async function onGroupMessage(env, msg) {
   if (!msg.from) return;
   const raw = (msg.text || '').trim().split(/\s|@/)[0].toLowerCase();
@@ -1109,8 +1117,9 @@ export async function onGroupMessage(env, msg) {
   const gid = await groupId(env);
   if (!gid || String(msg.chat.id) !== String(gid)) return;
 
-  // Service messages "X joined / left" — remove to keep the chat clean.
-  if (msg.new_chat_members || msg.left_chat_member) {
+  // Service messages (joined / added / left / removed, pins, title or photo changes and
+  // the like) — remove to keep the chat clean and not show who added whom.
+  if (SERVICE_KEYS.some((k) => msg[k] !== undefined)) {
     await tg(env, 'deleteMessage', { chat_id: msg.chat.id, message_id: msg.message_id });
     return;
   }

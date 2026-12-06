@@ -178,22 +178,35 @@ export async function onJoined(env, gid, member) {
   }
 
   const hours = Number(await getCfg(env, 'newbie_hours')) || 0;
+  const mute = (await getCfg(env, 'newbie_mode')) !== 'text';
   if (hours > 0) {
     await tg(env, 'restrictChatMember', {
-      chat_id: gid, user_id: member.id, permissions: TEXT_ONLY,
+      chat_id: gid, user_id: member.id, permissions: mute ? NO_PERMS : TEXT_ONLY,
       use_independent_chat_permissions: true, until_date: now() + hours * 3600,
     });
   }
   if ((await getCfg(env, 'welcome_on')) !== '1') return;
 
+  // When many people join at once, greet at most once every 2 minutes
+  // (Telegram limits how often a bot may post in a group).
+  const lastAt = Number(await getSetting(env, 'last_welcome_at')) || 0;
+  if (now() - lastAt < 120) return;
+  await setSetting(env, 'last_welcome_at', now());
+
   // Keep only the latest welcome so the chat doesn't fill up with greetings.
   const prev = await getSetting(env, 'last_welcome_msg');
   if (prev) await tg(env, 'deleteMessage', { chat_id: gid, message_id: Number(prev) });
   const bot = env.BOT_USERNAME || 'vus_ua_bot';
+  const name = userLabel(member, member.id).replace(/ \(ID \d+\)$/, '');
+  const limit = hours <= 0 ? ''
+    : mute ? `✍️ Писати в чаті можна буде через ${hours} год. Це захист від спаму. А оголошення можна подати вже зараз через @${bot}.\n\n`
+      : `✍️ Перші ${hours} год можна надсилати лише текст. Це захист від спаму.\n\n`;
   const r = await sendHtml(env, gid,
-    `👋 Вітаємо, ${userLabel(member, member.id).replace(/ \(ID \d+\)$/, '')}!\n\n` +
-    `Правила — у закріпленому повідомленні.${hours > 0 ? ` Перші ${hours} год можна надсилати лише текст.` : ''}\n` +
-    `Оголошення подавайте безкоштовно через @${bot}`);
+    `👋 Вітаємо, ${name}, у ВУС, Вільній Українській Спільноті!\n\n` +
+    `Тут безкоштовні оголошення назавжди для всіх українців, в Україні й за кордоном: продати, купити, здати житло, знайти роботу чи послугу.\n\n` +
+    limit +
+    `🙏 Будь ласка, не виходьте. Спільнота тільки починає рости, і кожен учасник допомагає їй стати великою. Розкажіть про нас друзям 💙\n\n` +
+    `Правила в закріпленому повідомленні. Оголошення подавайте безкоштовно через @${bot}`);
   if (r.ok) await setSetting(env, 'last_welcome_msg', r.result.message_id);
 }
 

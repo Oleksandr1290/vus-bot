@@ -11,7 +11,7 @@ const onOff = (v) => (v === '1' ? '✅ увімк.' : '⛔ вимк.');
 const NEWBIE_STEPS = ['0', '12', '24', '48'];
 
 const LOG_NAMES = {
-  ai_on: 'нейромережа', ai_mode: 'режим нейромережі', night_on: 'нічний режим', newbie_hours: 'обмеження новачків',
+  ai_on: 'нейромережа', ai_mode: 'режим нейромережі', night_on: 'нічний режим', newbie_hours: 'обмеження новачків', newbie_mode: 'режим новачків',
   welcome_on: 'привітання', weekly_post_on: 'недільний пост', captcha_on: 'капча', donate_enabled: 'донати',
 };
 
@@ -27,7 +27,7 @@ async function settingsView(env) {
       ? `видаляє сама від ${AUTO_DELETE_CONF}% впевненості, від ${REVIEW_CONF}% — адмінам`
       : `нічого не видаляє сама, усе від ${REVIEW_CONF}% — адмінам`}`,
     `🌙 Нічний режим (з 23:00, лише коли квоту вичерпано): ${onOff(c.night_on)}${closed}`,
-    `🆕 Обмеження новачків: ${c.newbie_hours === '0' ? 'вимкнено' : c.newbie_hours + ' год лише текст'}`,
+    `🆕 Обмеження новачків: ${c.newbie_hours === '0' ? 'вимкнено' : c.newbie_hours + (c.newbie_mode === 'text' ? ' год лише текст' : ' год не можуть писати')}`,
     `👋 Привітання нових учасників: ${onOff(c.welcome_on)}`,
     `📣 Недільний пост у групу: ${onOff(c.weekly_post_on)}`,
     `🔐 Заявки в групу з капчею: ${onOff(c.captcha_on)}`,
@@ -42,6 +42,7 @@ async function settingsView(env) {
     [{ text: `🎚 Режим: ${c.ai_mode === 'auto' ? '→ усе адмінам' : '→ видаляти сама'}`, callback_data: 'cfg:mode' }],
     [{ text: `🌙 Нічний режим: ${c.night_on === '1' ? 'вимкнути' : 'увімкнути'}`, callback_data: 'cfg:t:night_on' }],
     [{ text: `🆕 Новачки: ${c.newbie_hours} год → ${NEWBIE_STEPS[(NEWBIE_STEPS.indexOf(c.newbie_hours) + 1) % NEWBIE_STEPS.length]}`, callback_data: 'cfg:nb' }],
+    [{ text: `🆕 Режим новачків: ${c.newbie_mode === 'text' ? 'лише текст → повна тиша' : 'повна тиша → лише текст'}`, callback_data: 'cfg:nbm' }],
     [{ text: `👋 Привітання: ${c.welcome_on === '1' ? 'вимкн.' : 'увімкн.'}`, callback_data: 'cfg:t:welcome_on' },
      { text: `📣 Недільний пост: ${c.weekly_post_on === '1' ? 'вимкн.' : 'увімкн.'}`, callback_data: 'cfg:t:weekly_post_on' }],
     [{ text: `🔐 Капча: ${c.captcha_on === '1' ? 'вимкнути' : 'увімкнути'}`, callback_data: 'cfg:t:captcha_on' }],
@@ -100,6 +101,12 @@ export async function onSettingsButton(env, user, cq, parts) {
     const v = NEWBIE_STEPS[(NEWBIE_STEPS.indexOf(cur) + 1) % NEWBIE_STEPS.length];
     await setCfg(env, 'newbie_hours', v);
     await logAction(env, user.id, 'settings', null, `обмеження новачків: ${v} год`);
+    return showSettings(env, user, msg);
+  }
+  if (action === 'nbm') {
+    const v = (await getCfg(env, 'newbie_mode')) === 'text' ? 'mute' : 'text';
+    await setCfg(env, 'newbie_mode', v);
+    await logAction(env, user.id, 'settings', null, `режим новачків: ${v === 'text' ? 'лише текст' : 'повна тиша'}`);
     return showSettings(env, user, msg);
   }
   if (action === 'back') return showSettings(env, user, msg);
