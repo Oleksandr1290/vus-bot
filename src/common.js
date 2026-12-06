@@ -465,22 +465,32 @@ export function normTags(input) {
   const out = [];
   for (let raw of String(input || '').split(',')) {
     const tag = raw.replace(/#/g, ' ').replace(/[^\p{L}\p{N}\s_-]/gu, ' ').trim().replace(/[\s_]+/g, '_').replace(/^[-_]+|[-_]+$/g, '').slice(0, 25);
-    if (tag.length < 2 || /^\d+$/.test(tag)) continue;
+    if (tag.length < 2 || !goodTag(tag)) continue;
     if (!out.some((x) => x.toLowerCase() === tag.toLowerCase())) out.push(tag);
     if (out.length >= 10) break;
   }
   return out;
 }
-export const tagList = (ad) => String((ad && ad.tags) || '').split(',').filter(Boolean);
+// A phone number or other digits is not a keyword (e.g. "38068_718_0160").
+function goodTag(tag) {
+  if (/^[\d_+-]+$/.test(tag)) return false;
+  return (tag.match(/\d/g) || []).length < 5;
+}
+export const tagList = (ad) => String((ad && ad.tags) || '').split(',').filter((x) => x && goodTag(x));
 export const tagsLine = (ad) => tagList(ad).map((x) => '#' + x).join(' ');
 
-export function buildPost(ad, env) {
+// opts.album: links instead of buttons (Telegram albums can't have buttons).
+// opts.more: the post shows only the first photo, link to all photos on the site.
+export function buildPost(ad, env, opts = {}) {
   const cat = categoryByKey(ad.category);
   const tags = [hashtag(ad.country), hashtag(ad.city), cat ? '#' + cat.tag : '', subcatTag(ad.category, ad.subcat)].filter(Boolean).join(' ');
   const bot = env.BOT_USERNAME || 'vus_ua_bot';
   const userTags = tagsLine(ad);
   const footer = (userTags ? `🏷 ${esc(userTags)}\n\n` : '') + (ad.id ? `🔢 Оголошення #${padNo(ad.id)}\n` : '') +
-    (ad.star ? '⭐ Активний учасник ВУС\n' : '') + (ad.no_prepay ? '✅ Без передоплати\n' : '') + `\n➕ Подати своє оголошення безкоштовно: @${bot}`;
+    (ad.star ? '⭐ Активний учасник ВУС\n' : '') + (ad.no_prepay ? '✅ Без передоплати\n' : '') +
+    (opts.more && ad.id && ad.on_site && env.SITE_URL ? `\n📷 <a href="${String(env.SITE_URL).replace(/\/$/, '')}/ad/${ad.id}">Усі фото (${opts.more})</a>\n` : '') +
+    `\n➕ Подати своє оголошення безкоштовно: @${bot}` +
+    (opts.album && ad.id ? `\n⚠️ <a href="https://t.me/${bot}?start=report_${ad.id}">Поскаржитися</a>` : '');
 
   // Ready-made text from the author.
   if (ad.kind === 'free') return `${tags}\n\n${esc(ad.body)}\n\n${footer}`;
@@ -514,6 +524,14 @@ export const previewOpts = (env, fileId) => ({
   link_preview_options: { url: `${String(env.SITE_URL).replace(/\/$/, '')}/img/${encodeURIComponent(fileId)}`, prefer_large_media: true, show_above_text: true },
 });
 
+// The post text for the way the ad was published (used when editing it later).
+export function postHtml(env, ad, kind) {
+  const n = JSON.parse(ad.photos || '[]').length;
+  if (kind === 'album') return buildPost(ad, env, { album: true });
+  if (kind === 'preview' && n > 1) return buildPost(ad, env, { more: n });
+  return buildPost(ad, env);
+}
+
 export async function sendPost(env, chatId, ad, keyboard) {
   const html = buildPost(ad, env);
   const photos = JSON.parse(ad.photos || '[]');
@@ -542,20 +560,34 @@ export async function sendPost(env, chatId, ad, keyboard) {
     return { ids, kind: 'photo', error: err };
   }
 
-  const media = photos.map((p, i) => ({
-    type: 'photo',
-    media: p,
-    ...(i === 0 && fits && !keyboard ? { caption: html, parse_mode: 'HTML' } : {}),
-  }));
-  if (media.length === 1) {
+  // Several photos: always ONE post. An album with the text under the photos
+  // (buttons become links, albums can't have buttons)…
+  if (photos.length > 1) {
+    const albumHtml = keyboard ? buildPost(ad, env, { album: true }) : html;
+    if (plainLength(albumHtml) <= 1024) {
+      const media = photos.map((p, i) => ({ type: 'photo', media: p, ...(i === 0 ? { caption: albumHtml, parse_mode: 'HTML' } : {}) }));
+      const r = await tg(env, 'sendMediaGroup', { chat_id: chatId, media });
+      if (r.ok) { r.result.forEach((m) => ids.push(m.message_id)); return { ids, kind: 'album', error: null }; }
+      err = r.description;
+    }
+    // …or, when the text is too long for an album, one post with the first photo large
+    // above the text and a link to all photos on the site.
+    if (env.SITE_URL) {
+      const moreHtml = ad.id ? buildPost(ad, env, { more: photos.length }) : html;
+      const r = await sendHtml(env, chatId, moreHtml, { ...kbExtra, ...previewOpts(env, photos[0]) });
+      if (r.ok) { ids.push(r.result.message_id); return { ids, kind: 'preview', error: null }; }
+      err = r.description;
+    }
+  }
+
+  // Last resort (should not happen): photo(s) first, text in a second message.
+  if (photos.length === 1) {
     const r = await tg(env, 'sendPhoto', { chat_id: chatId, photo: photos[0] });
     if (r.ok) ids.push(r.result.message_id); else err = r.description;
   } else {
-    const r = await tg(env, 'sendMediaGroup', { chat_id: chatId, media });
+    const r = await tg(env, 'sendMediaGroup', { chat_id: chatId, media: photos.map((p) => ({ type: 'photo', media: p })) });
     if (r.ok) r.result.forEach((m) => ids.push(m.message_id)); else err = r.description;
   }
-  if (fits && !keyboard) return { ids, kind: 'album', error: err };
-
   const r = await sendHtml(env, chatId, html, kbExtra);
   if (r.ok) ids.push(r.result.message_id); else err = r.description;
   return { ids, kind: 'mixed', error: err };
@@ -573,7 +605,7 @@ export async function removeFromChannel(env, ad, { bumpedTo = null } = {}) {
   // Telegram lets bots delete channel posts only for 48 hours. After a bump the old post points to the new one.
   const html = bumpedTo
     ? `⬆️ <b>Оголошення піднято</b>\n\nАктуальна версія: ${postLink(env, bumpedTo)}`
-    : '❌ <b>НЕАКТУАЛЬНО</b>\n\n' + buildPost(ad, env);
+    : '❌ <b>НЕАКТУАЛЬНО</b>\n\n' + postHtml(env, ad, ad.channel_kind);
   if (bumpedTo && ad.channel_kind !== 'text' && ad.channel_kind !== 'mixed' && ad.channel_kind !== 'preview') {
     await tg(env, 'editMessageCaption', { chat_id: env.CHANNEL_ID, message_id: ids[0], caption: html, parse_mode: 'HTML', reply_markup: { inline_keyboard: [] } });
     return;
@@ -625,7 +657,7 @@ export async function checkChannelAds(env, limit = 10) {
 export async function refreshChannelPost(env, ad) {
   const ids = JSON.parse(ad.channel_msg_ids || '[]');
   if (!ids.length) return;
-  const html = buildPost(ad, env);
+  const html = postHtml(env, ad, ad.channel_kind);
   if (ad.channel_kind === 'preview') {
     await tg(env, 'editMessageText', { chat_id: env.CHANNEL_ID, message_id: ids[0], text: html, parse_mode: 'HTML',
       reply_markup: channelKeyboard(env, ad.id), ...previewOpts(env, JSON.parse(ad.photos || '[]')[0]) });
