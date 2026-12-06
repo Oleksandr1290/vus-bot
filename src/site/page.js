@@ -6,7 +6,7 @@ import { tt } from './i18n.js';
 import { DOCS } from './docs.js';
 import { CURRENCY, cityLatin, slug } from './data.js';
 
-export const ASSET_VERSION = '28';
+export const ASSET_VERSION = '29';
 
 const catName = (lang, key) => { const c = categoryByKey(key); return c ? (c[lang] || c.ua).replace(/^\S+\s/, '') : key; };
 const subName = (lang, cat, sub) => { const s = subcatByKey(cat, sub); return s ? (s[lang] || s.ua) : ''; };
@@ -68,6 +68,7 @@ function header(lang) {
   <nav>
     <a class="hide-s" href="/#how" data-t="nav_how">${tt(lang, 'nav_how')}</a>
     <a class="nav-wheel" href="/koleso">🎡 <span data-t="nav_wheel">${tt(lang, 'nav_wheel')}</span></a>
+    <a class="nav-chats" href="/chats" hidden>💬 <span data-t="nav_chats">${tt(lang, 'nav_chats')}</span><i class="ubadge" data-unread hidden></i></a>
     <div class="lang" role="group" aria-label="Мова / Language">${lb('ua', 'UA')}${lb('en', 'EN')}</div>
     <span id="auth"><button class="tg-login" type="button" data-login>${TG_ICON}<span data-t="login">${tt(lang, 'login')}</span></button></span>
     <button class="btn" type="button" data-open-post data-t="post">${tt(lang, 'post')}</button>
@@ -90,6 +91,14 @@ function footer(lang, env) {
   <a href="#" data-thanks data-t="f_thanks" hidden>${tt(lang, 'f_thanks')}</a>
 </footer>
 <button class="btn fab" type="button" data-open-post data-t="post">${tt(lang, 'post')}</button>
+<nav class="tabbar" aria-label="${tt(lang, 'tabs_label')}">
+  <a class="tb" href="/" data-tb="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg><span data-t="tb_home">${tt(lang, 'tb_home')}</span></a>
+  <a class="tb" href="/map" data-tb="/map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg><span data-t="tb_map">${tt(lang, 'tb_map')}</span></a>
+  <button class="tb plus" type="button" data-open-post><span class="c"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span data-t="tb_post">${tt(lang, 'tb_post')}</span></button>
+  <a class="tb" href="/chats" data-tb="/chats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span data-t="tb_chats">${tt(lang, 'tb_chats')}</span><i class="ubadge" data-unread hidden></i></a>
+  <button class="tb" type="button" data-cab data-tb="cab"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span data-t="tb_cab">${tt(lang, 'tb_cab')}</span></button>
+</nav>
+<dialog id="dlg-chatrep"><div class="sheet" id="chatrep-sheet"></div></dialog>
 <dialog id="dlg-post"><div class="sheet" id="post-sheet"></div></dialog>
 <dialog id="dlg-cab"><div class="sheet" id="cab-sheet"></div></dialog>
 <dialog id="dlg-idea"><div class="sheet" id="idea-sheet"></div></dialog>
@@ -350,6 +359,7 @@ export function adPage(env, { lang, ad, raw, fx, similar, donate }) {
     <div class="detail-meta"><span>${ago(lang, ad.h)}</span><span id="views">👁 ${ad.views}</span>${ad.star ? `<span style="color:var(--ink);font-weight:600">${tt(lang, 'star')}</span>` : ''}</div>${badgesLine(lang, ad, true)}
     ${ad.geo ? `<a class="map-btn map-on" href="/map?ad=${ad.id}">${tt(lang, 'map_on')}${ad.geo.x && ad.geo.place ? ': ' + esc(ad.geo.place) : ''}</a>` : ''}
     ${ad.au ? `<a class="author-link" href="/author/${ad.au.id}"><span class="av">${esc((ad.au.name || '?')[0])}</span><span><small>${tt(lang, 'author')}</small><b>${esc(ad.au.name || '—')}</b></span><em>${tt(lang, 'author_all')} →</em></a>` : ''}
+    <div class="reveal chat-reveal"><button class="btn" type="button" id="chat-seller">💬 <span data-t="ch_write">${tt(lang, 'ch_write')}</span></button></div>
     ${ad.hasContact ? `<div class="reveal"><button class="btn" type="button" id="show-contact" data-t="show">${tt(lang, 'show')}</button><span id="contact-val" hidden></span></div>` : ''}
     <div class="safety"><b data-t="safety_t">${tt(lang, 'safety_t')}</b><ul>${[1, 2, 3, 4].map((i) => `<li data-t="safety${i}">${tt(lang, 'safety' + i)}</li>`).join('')}</ul></div>
     <div class="row-actions"><button class="ghost" type="button" id="share" data-t="share">${tt(lang, 'share')}</button><button class="ghost" type="button" id="report" data-t="report">${tt(lang, 'report')}</button><button class="ghost" type="button" id="own-del-ad" hidden>🗑</button><a class="ghost" id="own-adm-ad" href="/admin?ad=${ad.id}" hidden>🛠</a></div>
@@ -403,6 +413,17 @@ export function adminPage(env, { lang, adId = null, tab = null }) {
 }
 
 // 🎡 Wheel of fortune page on the website.
+export function chatsPage(env, { lang, donate }) {
+  const body = `<main class="wrap chats-page" id="chats-page">
+  <h1 class="ch-h1" data-t="ch_title">${tt(lang, 'ch_title')}</h1>
+  <div class="vc-grid">
+    <div class="vc-list" id="vc-list"><p class="vc-wait">…</p></div>
+    <div class="vc-thread" id="vc-thread"><div class="vc-empty" data-t="ch_pick">${tt(lang, 'ch_pick')}</div></div>
+  </div>
+</main>`;
+  return layout(env, { lang, title: tt(lang, 'ch_title') + ' | ВУС', desc: tt(lang, 'ch_title'), path: '/chats', body, data: baseData(env, lang, { page: 'chats', donate }), noindex: true });
+}
+
 export function wheelPage(env, { lang, donate }) {
   const body = `<main class="wrap detail wheel-wrap">
   <p class="crumbs"><a href="/">← ВУС</a></p>

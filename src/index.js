@@ -4,7 +4,7 @@ import {
   tg, esc, now, fmtDate, t, DAY, AD_LIFETIME, LIMIT_PER_DAY, LIMIT_ACTIVE, MAX_PHOTOS, LINK_RE,
   ensureSchema, upsertUser, getUser, getSession, setSession, clearSession, getAd,
   isOwner, isStaffId, logAction, logEvent,
-  menuFor, navRow, pairs, send, sendHtml, showMenu, removeButtons, answer, whoName,
+  menuFor, navRow, pairs, send, sendSys, sysNote, sendHtml, showMenu, removeButtons, answer, whoName,
   sendPost, removeFromChannel, publishAd, postLink, adminCard, modButtons, sendAdminCard, channelKeyboard,
   adNo, normTags, tagList, tagsLine, checkChannelAds, categoryLabel, groupId,
 } from './common.js';
@@ -22,6 +22,7 @@ import { isSiteRequest, handleSite } from './site/server.js';
 import { contactKeys, contactLimit, afterSubmit, cronSuspectDigest, cronHideMembersHint } from './protect.js';
 import { onWheelButton, cronWheel, wheelOn } from './wheel.js';
 import { onRaffleButton, onRaffleReason, cronRaffle } from './raffle.js';
+import { cronChats } from './site/chat.js';
 import { cronTeam } from './team.js';
 import { placeAd } from './geo.js';
 import { onWebLoginStart, onWebLoginButton } from './weblogin.js';
@@ -95,6 +96,7 @@ export default {
           await cronWheel(env);
           await cronRaffle(env);
           await cronTeam(env);
+          await cronChats(env);
           await cronHideMembersHint(env, await groupId(env));
           const day = Math.floor(Date.now() / 86400000);
           await env.DB.prepare('DELETE FROM site_hits WHERE day < ?').bind(day - 1).run();
@@ -668,7 +670,7 @@ async function submitAd(env, user, data) {
     const r = await publishAd(env, ad, user.id);
     if (!r.ok) return send(env, user.id, `⚠️ Не вдалося опублікувати #${adNo(id)}: ${r.error}`, { reply_markup: menuFor(env, user) });
     await notifyAlerts(env, ad, r.ids);
-    return send(env, user.id, t(user.lang, 'published_user', { id, link: postLink(env, r.ids[0]) }) + siteLine(env, ad), { reply_markup: menuFor(env, user) });
+    return sendSys(env, user.id, t(user.lang, 'published_user', { id, link: postLink(env, r.ids[0]) }) + siteLine(env, ad), { reply_markup: menuFor(env, user) }, `/ad/${id}`);
   }
 
   await sendAdminCard(env, ad, user);
@@ -724,7 +726,7 @@ async function onModeration(env, cq, parts) {
     });
     await syncAdminCopy(env, ad, author, msg, status);
     await logAction(env, cq.from.id, 'publish_ad', ad.user_id, `#${adNo(ad.id)}`);
-    if (author) await send(env, author.id, t(author.lang, 'published_user', { id: ad.id, link: postLink(env, r.ids[0]) }) + siteLine(env, ad));
+    if (author) await sendSys(env, author.id, t(author.lang, 'published_user', { id: ad.id, link: postLink(env, r.ids[0]) }) + siteLine(env, ad), {}, `/ad/${ad.id}`);
     return answer(env, cq, 'Опубліковано');
   }
 
@@ -740,7 +742,7 @@ async function onModeration(env, cq, parts) {
     });
     await syncAdminCopy(env, ad, author, msg, status);
     await logAction(env, cq.from.id, 'reject_ad', ad.user_id, `#${adNo(ad.id)}`);
-    if (author) await send(env, author.id, t(author.lang, 'rejected_user', { id: ad.id, reason: t(author.lang, `reason_${code}`) }));
+    if (author) await sendSys(env, author.id, t(author.lang, 'rejected_user', { id: ad.id, reason: t(author.lang, `reason_${code}`) }), {}, '#cab');
     return answer(env, cq, 'Відхилено');
   }
 
@@ -973,6 +975,7 @@ async function runCron(env) {
   for (const ad of soon.results) {
     const u = await getUser(env, ad.user_id);
     if (u) {
+      await sysNote(env, u.id, t(u.lang, 'expire_soon', { id: ad.id, title: ad.title }), '#cab');
       await send(env, u.id, t(u.lang, 'expire_soon', { id: ad.id, title: ad.title }), {
         reply_markup: { inline_keyboard: [[{ text: t(u.lang, 'extend'), callback_data: `my:ext:${ad.id}` }]] },
       });
@@ -987,7 +990,7 @@ async function runCron(env) {
     await logEvent(env, 'ad_expired', ad.user_id, ad.id);
     const u = await getUser(env, ad.user_id);
     if (u) {
-      await send(env, u.id, t(u.lang, 'expired_user', { id: ad.id, title: ad.title }));
+      await sendSys(env, u.id, t(u.lang, 'expired_user', { id: ad.id, title: ad.title }), {}, '#cab');
       await send(env, u.id, t(u.lang, 'expired_ask'), { reply_markup: soldKeyboard(u.lang, ad.id) });
     }
   }

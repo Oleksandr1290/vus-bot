@@ -401,6 +401,28 @@ export const send = (env, chatId, text, extra = {}) =>
 
 export const sendHtml = (env, chatId, text, extra = {}) => send(env, chatId, text, { parse_mode: 'HTML', ...extra });
 
+// ── Service chat «ВУС ✔» on the website: a copy of the bot's notifications (read-only for the person). ──
+export const SYS_SQL = [
+  `CREATE TABLE IF NOT EXISTS sys_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, text TEXT NOT NULL, link TEXT, created_at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS idx_sys_notes ON sys_notes(user_id, id)`,
+];
+let sysReady = false;
+export async function sysNote(env, uid, text, link = null) {
+  try {
+    if (!uid || Number(uid) < 0) return;
+    if (!sysReady) { await env.DB.batch(SYS_SQL.map((q) => env.DB.prepare(q))); sysReady = true; }
+    const clean = String(text || '').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim().slice(0, 2000);
+    if (!clean) return;
+    await env.DB.prepare('INSERT INTO sys_notes (user_id, text, link, created_at) VALUES (?, ?, ?, ?)').bind(Number(uid), clean, link, now()).run();
+  } catch (e) { console.log('sysNote', e.message); }
+}
+// The same message in the bot and in the website's service chat. link: '/ad/123', '#cab', '#killall' or null.
+export async function sendSys(env, uid, text, extra = {}, link = null) {
+  const r = await send(env, uid, text, extra);
+  await sysNote(env, uid, text, link);
+  return r;
+}
+
 export const showMenu = (env, user, key = 'menu_hint') =>
   send(env, user.id, t(user.lang, key), { reply_markup: menuFor(env, user) });
 

@@ -2,8 +2,9 @@
 
 import {
   tg, now, DAY, t, getUser, upsertUser, logEvent, logAction, getAd, publishAd, sendAdminCard, postLink,
-  removeFromChannel, send, isOwner, normTags,
+  removeFromChannel, send, sendSys, isOwner, normTags,
 } from '../common.js';
+import { handleChats, newDeviceLogin } from './chat.js';
 import { handleAdmin } from './admin.js';
 import { contactKeys, contactLimit, afterSubmit, flagSuspect } from '../protect.js';
 import { parsePrice, categoryByKey, subcatByKey, COUNTRIES } from '../data.js';
@@ -57,7 +58,7 @@ async function meInfo(env, u) {
   const lim = await limitsFor(env, u);
   return {
     ok: true, user: { id: u.id, name: u.first_name || u.username || 'Учасник', nick: u.username || null, lang: u.lang || null, staff: !!u.isStaff,
-      owner: !!u.isOwner, photo: u.photo_url || null },
+      owner: !!u.isOwner, photo: u.photo_url || null, pub: u.pub_id || null },
     member: m, limits: { perDay: lim.perDay, left: lim.left, active: lim.active, activeNow: lim.activeNow, nextAt: lim.nextAt },
   };
 }
@@ -240,12 +241,12 @@ async function submitFromSite(env, request, u) {
     const r = await publishAd(env, ad, u.id);
     if (r.ok) {
       await notifyAlerts(env, ad, r.ids);
-      await send(env, u.id, t(L, 'published_user', { id, link: postLink(env, r.ids[0]) }));
+      await sendSys(env, u.id, t(L, 'published_user', { id, link: postLink(env, r.ids[0]) }), {}, `/ad/${id}`);
       return json({ ok: true, id, published: true, mapNote });
     }
   }
   await sendAdminCard(env, ad, u);
-  await send(env, u.id, t(L, 'submitted', { id }));
+  await sendSys(env, u.id, t(L, 'submitted', { id }), {}, '#cab');
   return json({ ok: true, id, published: false, mapNote });
 }
 
@@ -287,6 +288,7 @@ export async function handleApi(env, request, path) {
       user = await upsertUser(env, { id: tgUser.id, first_name: tgUser.first_name, username: tgUser.username }, { detect: true });
       if (user.banned) return fail('banned', 403);
       await noteLogin(env, request, user);
+      if (!isOwner(env, user.id)) await newDeviceLogin(env, user, (uaLabel(request) + '|' + (request.headers.get('cf-ipcountry') || '?')).slice(0, 80), `${uaLabel(request)} · ${request.headers.get('cf-ipcountry') || '?'}`).catch(() => {});
       await refreshPhoto(env, user, tgUser.photo_url, true);
       user.isOwner = isOwner(env, user.id);
       await logEvent(env, 'site_login', user.id);
@@ -451,6 +453,7 @@ export async function handleApi(env, request, path) {
   if (!u) return fail('auth', 401);
   if (u.banned) return fail('banned', 403);
 
+  if (path === '/api/chats' || path.startsWith('/api/chats/') || path === '/api/sys') return handleChats(env, request, path, u, json, fail, body);
   if (path === '/api/membership') return json({ ok: true, member: u.isStaff ? { ch: true, gr: true } : await membership(env, u.id) });
   if (path === '/api/ads' && method === 'POST') return submitFromSite(env, request, u);
   if (path === '/api/my') return myData(env, u);

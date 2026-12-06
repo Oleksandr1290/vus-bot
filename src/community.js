@@ -1,6 +1,7 @@
 // Community features: membership check before posting, ideas to the owner, /deletedata,
 // optional donations (switched on automatically at 5 000 channel subscribers) and search alerts.
 
+import { deleteChatsOf } from './site/chat.js';
 import {
   tg, esc, now, DAY, getUser, getSetting, setSetting, getCfg, setCfg, groupId,
   setSession, clearSession, logAction, logEvent, send, sendHtml, answer, removeButtons,
@@ -243,6 +244,7 @@ export async function onDeleteDataButton(env, user, cq, parts) {
   await run('DELETE FROM group_invites WHERE inviter_id = ?1 OR invitee_id = ?1');
   await run('DELETE FROM applications WHERE user_id = ?');
   await run('DELETE FROM channel_seen WHERE user_id = ?');
+  try { await deleteChatsOf(env, user.id); } catch (e) { console.log('deleteChatsOf', e.message); }
   const banned = await env.DB.prepare("SELECT COUNT(*) AS n FROM punishments WHERE user_id = ? AND type = 'ban'").bind(uid).first();
   if (banned.n || user.banned) {
     await env.DB.prepare("UPDATE users SET username = NULL, first_name = '' WHERE id = ?").bind(uid).run();

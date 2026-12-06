@@ -7,7 +7,7 @@
 // (they can still spin, but can never win Premium again).
 
 import {
-  tg, now, esc, send, sendHtml, getUser, getSetting, setSetting, logEvent, logAction, userLabel, findUser,
+  tg, now, esc, send, sendSys, sendHtml, getUser, getSetting, setSetting, logEvent, logAction, userLabel, findUser,
   isOwner, setSession, clearSession, kyivDate,
 } from './common.js';
 import { membership } from './community.js';
@@ -350,7 +350,7 @@ export async function confirmWin(env, id, by) {
       await returnPrize(env, win, 'void', `${who} вийшов з каналу або групи`, by);
       const w2 = await getWin(env, id);
       await refreshCard(env, w2, '');
-      await send(env, win.user_id, `🎁 На жаль, виграш Telegram Premium скасовано: ${who === 'переможець' ? 'ви вийшли' : 'ваш запрошений друг вийшов'} з каналу або групи ВУС. Приз повернувся в розіграш.`);
+      await sendSys(env, win.user_id, `🎁 На жаль, виграш Telegram Premium скасовано: ${who === 'переможець' ? 'ви вийшли' : 'ваш запрошений друг вийшов'} з каналу або групи ВУС. Приз повернувся в розіграш.`);
       return { ok: false, msg: `Скасовано: ${who} вийшов` };
     }
   }
@@ -363,7 +363,7 @@ export async function confirmWin(env, id, by) {
   await refreshCard(env, await getWin(env, id), judge ? (judge.first_name || judge.username || '') : '');
   const raffle = await env.DB.prepare('SELECT title FROM raffles WHERE id = ?').bind(win.raffle_id).first();
   await sendHtml(env, env.CHANNEL_ID, `🎉 <b>Переможець розіграшу «${esc(raffle.title)}»</b>\n\n${esc(((u && u.first_name) || 'Учасник').split(' ')[0])} виграє Telegram Premium на ${win.months} міс.!\n\nВітаємо 💙💛 Розіграш триває: запрошуйте друзів і крутіть колесо.`);
-  await send(env, win.user_id, `✅ Ваш виграш підтверджено: Telegram Premium на ${win.months} міс. Подарунок надійде найближчим часом. Будь ласка, залишайтеся з ВУС 💙💛`);
+  await sendSys(env, win.user_id, `✅ Ваш виграш підтверджено: Telegram Premium на ${win.months} міс. Подарунок надійде найближчим часом. Будь ласка, залишайтеся з ВУС 💙💛`);
   if (env.OWNER_ID) {
     const nick = u && u.username ? `@${esc(u.username)}` : 'без @ніку';
     await sendHtml(env, env.OWNER_ID,
@@ -382,7 +382,7 @@ export async function denyWin(env, id, by, reason) {
   await logAction(env, by, 'raffle_deny', win.user_id, `виграш №${id}: ${text}`);
   const judge = await getUser(env, by);
   await refreshCard(env, await getWin(env, id), judge ? (judge.first_name || judge.username || '') : '');
-  await send(env, win.user_id, `🎁 На жаль, виграш Telegram Premium не підтверджено.\nПричина: ${text}\n\nПриз повернувся в розіграш. Якщо вважаєте це помилкою, напишіть через /idea.`);
+  await sendSys(env, win.user_id, `🎁 На жаль, виграш Telegram Premium не підтверджено.\nПричина: ${text}\n\nПриз повернувся в розіграш. Якщо вважаєте це помилкою, напишіть через /idea.`);
   return { ok: true, msg: 'Відмовлено' };
 }
 
@@ -392,7 +392,7 @@ async function markPaid(env, id, by, how) {
   const win = await getWin(env, id);
   await logAction(env, by, 'raffle_paid', win.user_id, `виграш №${id}, ${win.months} міс., ${how}`);
   await refreshCard(env, win, how === 'bot' ? 'з балансу бота' : 'вручну');
-  await send(env, win.user_id, '🎁 Ваш Telegram Premium надіслано! Дякуємо, що ви з ВУС 💙💛');
+  await sendSys(env, win.user_id, '🎁 Ваш Telegram Premium надіслано! Дякуємо, що ви з ВУС 💙💛');
   return true;
 }
 
@@ -425,7 +425,7 @@ export async function raffleOnLeave(env, uid) {
     }
     if (await returnPrize(env, win, 'void', `${who} вийшов з каналу або групи до вручення`, 0)) {
       await refreshCard(env, await getWin(env, win.id), '');
-      await send(env, win.user_id, `🎁 На жаль, виграш Telegram Premium скасовано: ${who === 'переможець' ? 'ви вийшли' : 'ваш запрошений друг вийшов'} з каналу або групи ВУС до вручення. Приз повернувся в розіграш.`);
+      await sendSys(env, win.user_id, `🎁 На жаль, виграш Telegram Premium скасовано: ${who === 'переможець' ? 'ви вийшли' : 'ваш запрошений друг вийшов'} з каналу або групи ВУС до вручення. Приз повернувся в розіграш.`);
       if (env.OWNER_ID) await send(env, env.OWNER_ID, `↩️ Розіграш: виграш №${win.id} скасовано, ${who} вийшов до вручення. Приз повернувся в розіграш.`);
     }
   }

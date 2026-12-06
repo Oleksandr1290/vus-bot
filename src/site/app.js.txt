@@ -205,11 +205,12 @@ function afterLogin(r) {
         if (m && m.ok && !m.user) { toast(tr('login_cookie')); api('/api/diag', { body: { stage: 'cookie_lost', why: m.why } }); }
       });
     }, 1200);
+    if (D.page === 'chats') { if ($('dlg-post').open) $('dlg-post').close(); location.reload(); return; }
     if (D.page === 'wheel') { if ($('dlg-post').open) $('dlg-post').close(); if (window.loadWheel) window.loadWheel(); return; }
     if ($('dlg-post').open) { state.step = state.member && state.member.ch && state.member.gr ? 2 : 1; drawPost(); }
     if ($('dlg-cab').open) openCab();
 }
-function setMe(r) { state.me = r.user; state.member = r.member; state.limits = r.limits; renderAuth(); if (D.page === 'home' && state.me.owner) renderHome(); if (D.page === 'ad' && state.me.owner && $('own-del-ad')) { $('own-del-ad').hidden = false; $('own-adm-ad').hidden = false; } }
+function setMe(r) { state.me = r.user; state.member = r.member; state.limits = r.limits; renderAuth(); if (typeof chStart === 'function') chStart(); if (D.page === 'home' && state.me.owner) renderHome(); if (D.page === 'ad' && state.me.owner && $('own-del-ad')) { $('own-del-ad').hidden = false; $('own-adm-ad').hidden = false; } }
 function loginWidget(container) {
   container.innerHTML = '';
   var s = document.createElement('script');
@@ -437,7 +438,8 @@ function openCab() {
       }).join('') : '<p class="sub">' + tr('al_empty') + '</p>';
     }
     $('cab-sheet').innerHTML = closeBtn() + '<h2>' + tr('cabinet') + '</h2><p class="sub">' + tr('hello') + ' ' + esc(state.me.name) + (state.me.nick ? ' · @' + esc(state.me.nick) : '') + '</p>' +
-      '<div class="cab-tabs" role="group">' + tabs + '</div>' + body + '<div class="actions">' + (state.me.owner ? '<a class="btn" href="/admin">' + tr('admin') + '</a>' : '<span></span>') + '<button class="ghost" type="button" id="logout">' + tr('logout') + '</button><button class="ghost" type="button" id="logout-all">' + tr('logout_all') + '</button></div>';
+      '<div class="cab-tabs" role="group">' + tabs + '</div>' + body + '<div class="actions"><a class="btn" href="/chats">' + tr('ch_my') + ' <i class="ubadge" data-unread hidden></i></a>' + (state.me.owner ? '<a class="btn" href="/admin">' + tr('admin') + '</a>' : '') + '<button class="ghost" type="button" id="logout">' + tr('logout') + '</button><button class="ghost" type="button" id="logout-all">' + tr('logout_all') + '</button></div>';
+    if (typeof chPollUnread === 'function') chPollUnread();
     if ($('copy-link')) $('copy-link').onclick = function () { try { navigator.clipboard.writeText($('ref-link').value); } catch (e) {} toast(tr('copied')); };
     $('logout-all').onclick = function () { if (!confirm(tr('logout_all_q'))) return; try { localStorage.removeItem('vus_in'); } catch (e) { /* ignore */ } api('/api/logout-all', { body: {} }).then(function () { state.me = null; state.my = null; $('dlg-cab').close(); renderAuth(); toast(tr('logout_all_done')); }); };
     $('logout').onclick = function () { try { localStorage.removeItem('vus_in'); } catch (e) { /* ignore */ } api('/api/logout', { body: {} }).then(function () { state.me = null; state.my = null; $('dlg-cab').close(); renderAuth(); }); };
@@ -1227,8 +1229,246 @@ if (D.page === 'admin') (function () {
   counts();
 })();
 
+// ── 💬 chats: bottom tab bar, unread badge, chat with a seller, service chat «ВУС ✔» ──
+var CH = { timer: null, ut: null, cur: null, last: 0, sysLast: 0, typingAt: 0, list: null };
+var SEAL = '<svg class="seal" viewBox="0 0 24 24" aria-label="✔" role="img"><path fill="#2D8CFF" d="M12 1.5l2.4 1.8 3-.2 1 2.8 2.6 1.6-.7 2.9 1.3 2.7-2.2 2 .1 3-2.9.8-1.5 2.6-2.9-.6L12 22.5l-2.3-1.6-2.9.6-1.5-2.6-2.9-.8.1-3-2.2-2 1.3-2.7-.7-2.9L3.6 5.9l1-2.8 3 .2z"/><path fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M7.5 12.4l3 3 6-6.2"/></svg>';
+function chBadges(n) {
+  [].forEach.call(document.querySelectorAll('[data-unread]'), function (b) { b.textContent = n > 99 ? '99+' : n; b.hidden = !n; });
+}
+function chPollUnread() {
+  if (!state.me || document.hidden) return;
+  api('/api/chats/unread').then(function (r) { if (r && r.ok) chBadges(r.n); });
+}
+function chStart() {
+  [].forEach.call(document.querySelectorAll('.nav-chats'), function (a) { a.hidden = !state.me; });
+  if (!state.me) { chBadges(0); return; }
+  chPollUnread();
+  if (!CH.ut) CH.ut = setInterval(chPollUnread, 30000);
+}
+document.addEventListener('visibilitychange', function () { if (!document.hidden) chPollUnread(); });
+// Current tab in the bottom bar.
+(function () {
+  var p = location.pathname, key = p === '/chats' ? '/chats' : p === '/map' ? '/map' : (p === '/' || p.indexOf('/c/') === 0) ? '/' : null;
+  [].forEach.call(document.querySelectorAll('.tabbar [data-tb]'), function (a) { if (a.getAttribute('data-tb') === key) a.setAttribute('aria-current', 'page'); });
+  if (D.page === 'admin') { var tb = document.querySelector('.tabbar'); if (tb) tb.hidden = true; }
+})();
+
+function chTime(ts) {
+  var d = new Date(ts * 1000), n = new Date();
+  var hm = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+  if (d.toDateString() === n.toDateString()) return hm;
+  var y = new Date(n.getTime() - 86400000);
+  if (d.toDateString() === y.toDateString()) return tr('ch_yday');
+  return ('0' + d.getDate()).slice(-2) + '.' + ('0' + (d.getMonth() + 1)).slice(-2);
+}
+function chDay(ts) {
+  var d = new Date(ts * 1000), n = new Date(), y = new Date(n.getTime() - 86400000);
+  if (d.toDateString() === n.toDateString()) return tr('ch_today');
+  if (d.toDateString() === y.toDateString()) return tr('ch_yday');
+  return d.toLocaleDateString(state.lang === 'en' ? 'en-GB' : 'uk-UA', { day: 'numeric', month: 'long' });
+}
+function chName(p) {
+  return esc(p.name) + (p.team ? ' <span class="team-b">' + tr('ch_team') + '</span>' : p.plain ? ' <span class="plain-b">· ' + tr('ch_plain') + '</span>' : '');
+}
+function chThumb(ad) { return '<span class="vc-th">' + (ad && ad.photo ? '<img src="' + esc(ad.photo) + '" alt="" loading="lazy">' : '📦') + '</span>'; }
+function chErr(code) {
+  var m = { link: 'ch_link', closed: 'ch_closed', blocked: 'ch_blocked', you_blocked: 'ch_you_blocked', slow: 'ch_slow', long: 'ch_long', member: 'ch_member', own: 'ch_own', too_many: 'ch_too_many' }[code];
+  return tr(m || 'ch_err');
+}
+// "Message the seller" on the ad page.
+function chOpenAd(adId) {
+  if (!state.me) { state.step = 0; drawPost(); openDlg('dlg-post'); return; }
+  api('/api/chats/open', { body: { ad: adId } }).then(function (r) {
+    if (r && r.ok) { location.href = '/chats?c=' + r.id; return; }
+    toast(r && r.error === 'closed' ? tr('ch_gone') : chErr(r && r.error));
+    if (r && r.error === 'member') openPost();
+  });
+}
+
+if (D.page === 'chats') (function () {
+  var list = $('vc-list'), box = $('vc-thread'), page = $('chats-page');
+  var qs = new URLSearchParams(location.search), want = qs.get('c');
+  function showThread(on) { document.body.classList.toggle('in-thread', !!on); }
+  function drawList() {
+    var L = CH.list; if (!L) return;
+    var rows = L.chats.slice();
+    var sys = { sys: true, at: L.sys.at, last: L.sys.last || tr('ch_sys_intro'), unread: L.sys.unread };
+    rows.push(sys);
+    rows.sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
+    list.innerHTML = rows.length ? rows.map(function (c) {
+      if (c.sys) return '<button type="button" class="vc-item' + (CH.cur === 'sys' ? ' on' : '') + '" data-chat="sys"><span class="vc-th sys-ava">ВУС</span><span class="vc-mid"><b>' + tr('ch_sys') + ' ' + SEAL + '</b><small>' + tr('ch_sys_sub') + '</small><span>' + esc(c.last) + '</span></span><span class="vc-meta">' + (c.at ? chTime(c.at) : '') + (c.unread ? '<i class="ubadge">' + c.unread + '</i>' : '') + '</span></button>';
+      return '<button type="button" class="vc-item' + (String(CH.cur) === String(c.id) ? ' on' : '') + '" data-chat="' + c.id + '">' + chThumb(c.ad) +
+        '<span class="vc-mid"><b>' + chName(c.peer) + '</b><small>' + esc(c.ad.title) + ' · ' + tr(c.role === 'buyer' ? 'ch_seller' : 'ch_buyer') + '</small><span>' +
+        (c.typing ? '<em>' + tr('ch_typing') + '</em>' : (c.lastMine ? tr('ch_you') : '') + esc(c.last || '…')) + '</span></span><span class="vc-meta">' + chTime(c.at) + (c.unread ? '<i class="ubadge">' + c.unread + '</i>' : '') + '</span></button>';
+    }).join('') : '<p class="vc-wait">' + tr('ch_empty') + '</p>';
+    if (!L.chats.length && !L.sys.at) list.insertAdjacentHTML('beforeend', '<p class="vc-wait">' + tr('ch_empty') + '</p>');
+  }
+  function loadList() {
+    return api('/api/chats').then(function (r) {
+      if (!r || !r.ok) return;
+      CH.list = r; drawList();
+      var n = r.sys.unread; r.chats.forEach(function (c) { n += c.unread; }); chBadges(n);
+    });
+  }
+  function msgHtml(m, peerSeen) {
+    var h = '<div class="vc-m' + (m.me ? ' mine' : '') + '" data-mid="' + m.id + '">' + esc(m.text).replace(/\n/g, '<br>') + '<i>' + chTime(m.at).replace(tr('ch_yday'), '') + (m.me ? (m.id <= peerSeen ? ' ✓✓' : ' ✓') : '') + '</i></div>';
+    if (m.risk) h += '<div class="vc-sys">' + tr('ch_risk') + '</div>';
+    return h;
+  }
+  var lastDay = '';
+  function appendMsgs(ms, peerSeen) {
+    var wrap = $('vc-msgs'); if (!wrap) return;
+    var near = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 120;
+    var html = '';
+    ms.forEach(function (m) { var d = chDay(m.at); if (d !== lastDay) { lastDay = d; html += '<span class="vc-day">' + d + '</span>'; } html += msgHtml(m, peerSeen); });
+    wrap.insertAdjacentHTML('beforeend', html);
+    if (near || ms.some(function (m) { return m.me; })) wrap.scrollTop = wrap.scrollHeight;
+  }
+  function head(inner, tools) {
+    return '<div class="vc-head"><button class="vc-back" type="button" aria-label="' + tr('ch_back') + '">‹</button>' + inner + '<span class="sp"></span>' + (tools || '') + '</div>';
+  }
+  function openSys() {
+    CH.cur = 'sys'; CH.last = 0; lastDay = ''; clearInterval(CH.timer);
+    box.innerHTML = head('<span class="vc-ava sys-ava">ВУС</span><div><b>' + tr('ch_sys') + ' ' + SEAL + '</b><small class="sub">' + tr('ch_sys_sub') + '</small></div>') +
+      '<div class="vc-msgs" id="vc-msgs" aria-live="polite"><div class="vc-sys pin">' + tr('ch_sys_intro') + '</div></div>' +
+      '<div class="vc-form ro"><button class="btn" type="button" data-idea>' + tr('ch_write_team') + '</button></div>';
+    showThread(true); drawList();
+    var pull = function () {
+      api('/api/sys?after=' + CH.sysLast).then(function (r) {
+        if (!r || !r.ok || CH.cur !== 'sys' || !r.notes.length) return;
+        CH.sysLast = r.notes[r.notes.length - 1].id;
+        var wrap = $('vc-msgs'), html = '';
+        r.notes.forEach(function (n) {
+          var d = chDay(n.at); if (d !== lastDay) { lastDay = d; html += '<span class="vc-day">' + d + '</span>'; }
+          var btn = '';
+          if (n.link === '#cab') btn = '<button class="ghost" type="button" data-cab>' + tr('ch_open_cab') + '</button>';
+          else if (n.link === '#killall') btn = '<button class="ghost danger" type="button" data-killall>' + tr('ch_not_me') + '</button>';
+          else if (n.link && n.link.charAt(0) === '/') btn = '<a class="ghost" href="' + esc(n.link) + '">' + tr('ch_open_ad') + '</a>';
+          html += '<div class="vc-m sysm">' + esc(n.text).replace(/\n/g, '<br>') + (btn ? '<div class="vc-act">' + btn + '</div>' : '') + '<i>' + chTime(n.at) + '</i></div>';
+        });
+        wrap.insertAdjacentHTML('beforeend', html); wrap.scrollTop = wrap.scrollHeight;
+        if (CH.list) { CH.list.sys.unread = 0; drawList(); }
+        chPollUnread();
+      });
+    };
+    CH.sysLast = 0; pull(); CH.timer = setInterval(pull, 15000);
+  }
+  function openChat(id) {
+    CH.cur = id; CH.last = 0; lastDay = ''; clearInterval(CH.timer);
+    box.innerHTML = '<div class="vc-empty">…</div>'; showThread(true);
+    var peerSeen = 0;
+    var pull = function (first) {
+      if (document.hidden && !first) return;
+      api('/api/chats/' + id + '?after=' + CH.last).then(function (r) {
+        if (!r || !r.ok || CH.cur !== id) { if (first && (!r || !r.ok)) { box.innerHTML = '<div class="vc-empty">' + tr('ch_gone') + '</div>'; } return; }
+        if (first) {
+          var tools = '<button class="ghost" type="button" data-chrep="' + id + '" title="' + tr('ch_report') + '">🚩 <span>' + tr('ch_report') + '</span></button>' +
+            '<button class="ghost" type="button" data-chblock="' + id + '" title="' + tr(r.blocked ? 'ch_unblock' : 'ch_block') + '">' + (r.blocked ? '🔓' : '🚫') + '</button>';
+          box.innerHTML = head('<span class="vc-ava">' + esc((r.peer.name || '?')[0]) + '</span><div><b>' + chName(r.peer) + '</b><small class="sub" id="vc-st"></small></div>', tools) +
+            (r.ad.id ? '<a class="vc-ad" href="' + (r.ad.live ? '/ad/' + r.ad.id : '#') + '">' + chThumb(r.ad) + '<span><b>' + esc(r.ad.title) + '</b><small>' + esc((r.ad.price ? r.ad.price + ' · ' : '') + r.ad.no) + '</small></span></a>' : '') +
+            '<div class="vc-msgs" id="vc-msgs" aria-live="polite"></div>' +
+            '<form class="vc-form" id="vc-form"><textarea id="vc-in" rows="1" maxlength="1000" placeholder="' + tr('ch_ph') + '" aria-label="' + tr('ch_ph') + '"></textarea><button class="btn" type="submit">' + tr('ch_send') + '</button></form>' +
+            '<p class="vc-ro" id="vc-ro" hidden></p>';
+          bindForm(id);
+        }
+        peerSeen = r.peerSeen;
+        if (r.msgs.length) { CH.last = r.msgs[r.msgs.length - 1].id; appendMsgs(r.msgs, peerSeen); }
+        // ✓✓ for messages the other side has read
+        [].forEach.call(document.querySelectorAll('.vc-m.mine'), function (el) { var i = el.querySelector('i'); if (Number(el.getAttribute('data-mid')) <= peerSeen && i && i.textContent.indexOf('✓✓') < 0) i.textContent = i.textContent.replace(' ✓', ' ✓✓'); });
+        var st = $('vc-st'); if (st) st.textContent = r.typing ? tr('ch_typing') : r.online ? tr('ch_online') : tr(r.role === 'buyer' ? 'ch_seller' : 'ch_buyer');
+        var ro = $('vc-ro'), fm = $('vc-form');
+        if (ro && fm) { ro.hidden = !r.readonly; fm.hidden = !!r.readonly; if (r.readonly) ro.textContent = chErr(r.readonly); }
+        if (first) { loadList(); }
+      });
+    };
+    pull(true);
+    CH.timer = setInterval(pull, 3000);
+  }
+  function bindForm(id) {
+    var f = $('vc-form'), inp = $('vc-in');
+    inp.addEventListener('input', function () {
+      inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight, 140) + 'px';
+      if (Date.now() - CH.typingAt > 4000) { CH.typingAt = Date.now(); api('/api/chats/' + id + '/typing', { body: {} }); }
+    });
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && window.innerWidth > 760) { e.preventDefault(); f.requestSubmit ? f.requestSubmit() : f.dispatchEvent(new Event('submit')); } });
+    f.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var text = inp.value.trim(); if (!text) return;
+      var btn = f.querySelector('button'); btn.disabled = true;
+      api('/api/chats/' + id + '/send', { body: { text: text } }).then(function (r) {
+        btn.disabled = false;
+        if (!r || !r.ok) {
+          var w = $('vc-msgs'); if (w) { w.insertAdjacentHTML('beforeend', '<div class="vc-sys">' + chErr(r && r.error) + '</div>'); w.scrollTop = w.scrollHeight; }
+          return;
+        }
+        inp.value = ''; inp.style.height = 'auto';
+        if (r.msg.id > CH.last) { CH.last = r.msg.id; appendMsgs([r.msg], 0); }
+        loadList();
+      });
+    });
+    inp.focus();
+  }
+  function start() {
+    if (!state.me) {
+      list.innerHTML = '<div class="vc-login"><p>' + tr('ch_login') + '</p><button class="btn" type="button" data-login>' + TG_ICON + ' ' + tr('login') + '</button></div>';
+      return;
+    }
+    loadList().then(function () {
+      if (want === 'sys') openSys();
+      else if (want) openChat(Number(want));
+      else if (window.innerWidth > 760) {
+        var first = CH.list && CH.list.chats[0];
+        if (first) openChat(first.id); else openSys();
+      }
+    });
+    setInterval(function () { if (!document.hidden) loadList(); }, 12000);
+  }
+  list.addEventListener('click', function (e) {
+    var it = e.target.closest('[data-chat]'); if (!it) return;
+    var c = it.getAttribute('data-chat');
+    history.replaceState(null, '', '/chats?c=' + c);
+    if (c === 'sys') openSys(); else openChat(Number(c));
+  });
+  box.addEventListener('click', function (e) {
+    if (e.target.closest('.vc-back')) { showThread(false); CH.cur = null; clearInterval(CH.timer); history.replaceState(null, '', '/chats'); drawList(); return; }
+    var bl = e.target.closest('[data-chblock]');
+    if (bl) {
+      var id = Number(bl.getAttribute('data-chblock')), on = bl.textContent.indexOf('🚫') >= 0;
+      if (on && !confirm(tr('ch_block_q'))) return;
+      api('/api/chats/' + id + '/block', { body: { on: on } }).then(function () { toast(tr(on ? 'ch_blocked_done' : 'ch_unblocked')); openChat(id); });
+      return;
+    }
+    var rp = e.target.closest('[data-chrep]');
+    if (rp) { chReport(Number(rp.getAttribute('data-chrep'))); return; }
+    if (e.target.closest('[data-killall]')) {
+      if (!confirm(tr('ch_not_me_q'))) return;
+      api('/api/logout-all', { body: {} }).then(function () { try { localStorage.removeItem('vus_in'); } catch (x) { /* ignore */ } toast(tr('ch_not_me_done')); setTimeout(function () { location.href = '/'; }, 1200); });
+    }
+  });
+  page.chStart = start;
+  CH.pageStart = start;
+})();
+
+function chReport(id) {
+  var rs = ['prepay', 'scam', 'spam', 'insult', 'other'], pick = 'prepay';
+  $('chatrep-sheet').innerHTML = closeBtn() + '<h2>' + tr('ch_rep_t') + '</h2><p class="sub">' + tr('ch_rep_sub') + '</p>' +
+    '<div class="rep-reasons">' + rs.map(function (k) { return '<label class="rep-r"><input type="radio" name="chrep" value="' + k + '"' + (k === pick ? ' checked' : '') + '> ' + tr('ch_rep_' + k) + '</label>'; }).join('') + '</div>' +
+    '<textarea id="chrep-note" rows="3" maxlength="300" placeholder="' + tr('ch_rep_note') + '"></textarea>' +
+    '<div class="actions"><span></span><button class="btn" type="button" id="chrep-go">' + tr('ch_rep_send') + '</button></div>';
+  openDlg('dlg-chatrep');
+  $('chrep-go').onclick = function () {
+    var r = document.querySelector('input[name="chrep"]:checked');
+    api('/api/chats/' + id + '/report', { body: { reason: r ? r.value : 'other', note: $('chrep-note').value } }).then(function (x) {
+      $('dlg-chatrep').close(); toast(x && x.ok ? tr('ch_rep_done') : chErr(x && x.error));
+    });
+  };
+}
+if (D.page === 'ad' && D.ad && $('chat-seller')) $('chat-seller').onclick = function () { chOpenAd(D.ad.id); };
+
 renderAll();
 refreshMe().then(function (r) {
+  chStart(); if (CH.pageStart) CH.pageStart();
+  if (D.page === 'ad' && D.ad && D.ad.au && state.me && state.me.pub === D.ad.au.id && $('chat-seller')) $('chat-seller').parentNode.hidden = true;
   // Was logged in on this device before, but the site no longer recognises it: report why (once a day).
   var was = false; try { was = localStorage.getItem('vus_in') === '1'; } catch (e) { /* ignore */ }
   if (r && r.ok && !r.user && was && r.why && r.why !== 'expired') {

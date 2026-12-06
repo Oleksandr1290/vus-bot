@@ -3,7 +3,7 @@
 // The result is always decided here on the server; the page only animates to it.
 
 import {
-  tg, now, DAY, esc, send, getUser, getAd, getCfg, getSetting, setSetting, logEvent, logAction, kyivDate, adNo,
+  tg, now, DAY, esc, send, sendSys, getUser, getAd, getCfg, getSetting, setSetting, logEvent, logAction, kyivDate, adNo,
   removeFromChannel, sendPost, channelKeyboard, refreshChannelPost, levelOf, groupId, whoName,
   bumpAd, isOwner,
 } from './common.js';
@@ -303,7 +303,7 @@ export async function processPins(env) {
     if (!r.ok) continue;
     await env.DB.prepare("UPDATE wheel_coupons SET status = 'active', starts_at = ?, until = ? WHERE id = ?").bind(now(), now() + PIN_DAYS * DAY, c.id).run();
     const u = await getUser(env, c.user_id);
-    if (u) await send(env, u.id, `📌 Ваше оголошення #${adNo(ad.id)} закріплено в каналі на 7 днів. Вітаємо!`);
+    if (u) await sendSys(env, u.id, `📌 Ваше оголошення #${adNo(ad.id)} закріплено в каналі на 7 днів. Вітаємо!`, {}, `/ad/${ad.id}`);
     if (env.OWNER_ID) {
       await send(env, env.OWNER_ID, `📌 Колесо: закріплено #${adNo(ad.id)} «${esc(ad.title)}» на тиждень.\nПереможець: ${esc(whoName(u))}`,
         { parse_mode: 'HTML', reply_markup: { inline_keyboard: [[{ text: '📌 Відкріпити', callback_data: `wh:unpin:${c.id}` }]] } });
@@ -443,7 +443,7 @@ export async function cronWheel(env) {
     const u = await getUser(env, c.user_id);
     if (!u) continue;
     const r = await useCoupon(env, u, c.id, ads[0].id);
-    if (r.ok) await send(env, u.id, `🎟 Ваш приз з колеса застосовано: ${r.msg}`);
+    if (r.ok) await sendSys(env, u.id, `🎟 Ваш приз з колеса застосовано: ${r.msg}`);
   }
   // People who opened the wheel too early: tell them when it opens.
   const { results: waiting } = await env.DB.prepare('SELECT * FROM wheel_wait WHERE notified = 0 LIMIT 50').all();
@@ -453,8 +453,8 @@ export async function cronWheel(env) {
     if (now() - (await memberSince(env, u)) < WHEEL_MIN_DAYS * DAY) continue;
     await env.DB.prepare('UPDATE wheel_wait SET notified = 1 WHERE user_id = ?').bind(u.id).run();
     const url = env.SITE_URL ? `${env.SITE_URL}/koleso` : null;
-    await send(env, u.id, '🎡 Колесо фортуни для вас відкрите! Крутіть раз на тиждень і отримуйте бонусні обертання за друзів.',
-      url ? { reply_markup: { inline_keyboard: [[{ text: '🎡 Крутити колесо', url }]] } } : {});
+    await sendSys(env, u.id, '🎡 Колесо фортуни для вас відкрите! Крутіть раз на тиждень і отримуйте бонусні обертання за друзів.',
+      url ? { reply_markup: { inline_keyboard: [[{ text: '🎡 Крутити колесо', url }]] } } : {}, '/koleso');
   }
 }
 

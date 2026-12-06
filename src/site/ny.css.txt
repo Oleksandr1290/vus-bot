@@ -95,3 +95,11 @@ body.ny-night .me:hover{background:rgba(255,255,255,.14)}
 @media (prefers-reduced-motion:reduce){.ny-glow,.ny-glass,.santa,.santa .tip{animation:none!important}.ny-glow{opacity:.7}}
 body.ny-night .countries button:not([aria-pressed="true"]):hover{background:rgba(255,255,255,.12)}
 body.ny-night .wheel-banner,body.ny-night .wheel-banner b{color:#fff}
+/* чати і нижня панель у нічному режимі */
+body.ny-night .ch-h1{color:#fff}
+body.ny-night .tabbar{background:rgba(14,26,51,.94);border-top-color:rgba(255,255,255,.14)}
+body.ny-night .tb{color:#B9C4D6}
+body.ny-night .tb[aria-current="page"]{color:#FFD84A}
+body.ny-night .tb.plus .c{border-color:#14244A}
+body.ny-night .top nav .nav-chats{color:#fff}
+body.ny-night .vc-list .vc-login p{color:#1B201D}

@@ -4,7 +4,7 @@ import { tg, getSetting, logEvent } from '../common.js';
 import { donationsOn } from '../community.js';
 import { handleApi, currentUser, refreshPhoto } from './api.js';
 import { activeAds, oneAd, publicAd, fxRates, memberCounts, weekCounts, popularCombos, subCombos, parseLanding, authorByPid } from './data.js';
-import { homePage, adPage, docPage, sitemap, adminPage, wheelPage, authorPage, mapPage, ASSET_VERSION } from './page.js';
+import { homePage, adPage, docPage, sitemap, adminPage, wheelPage, authorPage, mapPage, chatsPage, ASSET_VERSION } from './page.js';
 import { SITE_T } from './i18n.js';
 import { curators } from '../team.js';
 import { nyGet, nyActive, nyInject } from './newyear.js';
@@ -112,6 +112,7 @@ export async function handleSite(request, env, ctx) {
   }
 
   if (path === '/koleso') return page(wheelPage(env, { lang, donate }));
+  if (path === '/chats') return page(chatsPage(env, { lang, donate }));
 
   if (path === '/admin') {
     const u = await currentUser(env, request);

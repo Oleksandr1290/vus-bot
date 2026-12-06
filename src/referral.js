@@ -4,7 +4,7 @@
 import {
   tg, esc, now, fmtDate, t, DAY, LEVELS, ADMIN_REFS_NEEDED, MAX_PER_DAY,
   getUser, getSetting, setSetting, refCount, levelOf, logAction, logEvent, groupId,
-  send, sendHtml, answer, whoName,
+  send, sendSys, sendHtml, answer, whoName,
 } from './common.js';
 import { casBanned } from './guard.js';
 import { flagSuspect } from './protect.js';
@@ -193,7 +193,7 @@ export async function revokeOnLeave(env, uid) {
   await env.DB.prepare("UPDATE referrals SET status = 'revoked' WHERE id = ?").bind(r.id).run();
   const u = await getUser(env, r.inviter_id);
   const L = (u && u.lang) || 'ua';
-  await send(env, r.inviter_id, t(L, 'ref_minus_one', { track: t(L, `ref_track_${r.track}`), n: await refCount(env, r.inviter_id, r.track) }));
+  await sendSys(env, r.inviter_id, t(L, 'ref_minus_one', { track: t(L, `ref_track_${r.track}`), n: await refCount(env, r.inviter_id, r.track) }));
 }
 
 // Called when someone is banned: the people who invited them lose that invite.
@@ -211,7 +211,7 @@ export async function onInviteeBanned(env, uid) {
     }
     await logAction(env, 0, 'ref_block', r.inviter_id, `${c.n} запрошених порушників`);
     const u = await getUser(env, r.inviter_id);
-    await send(env, r.inviter_id, t((u && u.lang) || 'ua', 'ref_blocked'));
+    await sendSys(env, r.inviter_id, t((u && u.lang) || 'ua', 'ref_blocked'));
   }
 }
 
@@ -244,13 +244,13 @@ export async function cronReferral(env) {
     const u = await getUser(env, r.inviter_id);
     const L = (u && u.lang) || 'ua';
     const n = await refCount(env, r.inviter_id, r.track);
-    await send(env, r.inviter_id, t(L, 'ref_counted', { track: t(L, `ref_track_${r.track}`), n }));
-    if (r.track === 'admin' && n === ADMIN_REFS_NEEDED) await send(env, r.inviter_id, t(L, 'ref_admin_ready'));
+    await sendSys(env, r.inviter_id, t(L, 'ref_counted', { track: t(L, `ref_track_${r.track}`), n }));
+    if (r.track === 'admin' && n === ADMIN_REFS_NEEDED) await sendSys(env, r.inviter_id, t(L, 'ref_admin_ready'));
     if (before) {
       const after = await levelOf(env, r.inviter_id);
-      if (after.perDay > before.perDay) await send(env, r.inviter_id, t(L, 'ref_plus_one', { perDay: after.perDay }));
+      if (after.perDay > before.perDay) await sendSys(env, r.inviter_id, t(L, 'ref_plus_one', { perDay: after.perDay }));
       if (after.level > before.level && after.level >= 2) {
-        await send(env, r.inviter_id, t(L, 'ref_bonus_got', { bonus: t(L, `ref_bonus_${after.level}`), active: after.active, days: after.days }));
+        await sendSys(env, r.inviter_id, t(L, 'ref_bonus_got', { bonus: t(L, `ref_bonus_${after.level}`), active: after.active, days: after.days }));
       }
     }
   }

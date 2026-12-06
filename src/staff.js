@@ -4,7 +4,7 @@ import {
   tg, esc, now, fmtDate, t, DAY, MUTE_BAN_THRESHOLD,
   upsertUser, getUser, getSession, setSession, clearSession, getSetting, setSetting, getAd,
   isOwner, isAdminId, isStaffId, logAction, groupId,
-  send, sendHtml, showMenu, menuFor, removeButtons, answer, pairs, whoName, userLabel, findUser,
+  send, sendSys, sendHtml, showMenu, menuFor, removeButtons, answer, pairs, whoName, userLabel, findUser,
   removeFromChannel, postLink, adByChannelMsg, adminCard, modButtons, mainMenu,
 } from './common.js';
 import { filterGroupMessage, onJoined, punishViolation } from './guard.js';
@@ -320,7 +320,7 @@ export async function closeReport(env, rid, decKey, line, staff) {
   }
   for (const id of JSON.parse(rep.reporters || '[]')) {
     const u = await getUser(env, id);
-    if (u) await send(env, u.id, t(u.lang || 'ua', 'report_result', { id: rid, decision: t(u.lang || 'ua', `dec_${decKey}`) }));
+    if (u) await sendSys(env, u.id, t(u.lang || 'ua', 'report_result', { id: rid, decision: t(u.lang || 'ua', `dec_${decKey}`) }));
   }
 }
 
@@ -375,7 +375,7 @@ async function canActOn(env, staff, uid) {
 
 async function notifyUser(env, uid, key, vars) {
   const u = await getUser(env, uid);
-  const r = await send(env, uid, t((u && u.lang) || 'ua', key, vars));
+  const r = await sendSys(env, uid, t((u && u.lang) || 'ua', key, vars), {}, key === 'ad_removed_mod' ? '#cab' : null);
   return r.ok;
 }
 
