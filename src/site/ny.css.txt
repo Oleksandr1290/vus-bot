@@ -102,3 +102,4 @@ body.ny-night .tb[aria-current="page"]{color:#FFD84A}
 body.ny-night .tb.plus .c{border-color:#14244A}
 body.ny-night .top nav .nav-chats{color:#fff}
 body.ny-night .vc-list .vc-login p{color:#1B201D}
+html:has(body.ny-night){scrollbar-color:#2E4472 #0E1A33}

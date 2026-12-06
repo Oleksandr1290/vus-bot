@@ -680,3 +680,12 @@
   .app-ic img{border-radius:16px}
   .app-ic b{font:400 20px var(--display)}
   @media (display-mode: standalone){ .nav-install{display:none!important} }
+
+  /* шапка не стискає кнопки одна на одну на середніх екранах */
+  .top nav>*{flex-shrink:0}
+  .top .brand{min-width:0}
+  @media (max-width:1400px){ .top nav a.hide-s{display:none} .top nav{gap:14px} }
+  @media (max-width:1200px){ .top nav .me span{display:none} .top nav .nav-chats span{display:none} }
+  @media (max-width:1000px) and (min-width:761px){ .top nav .nav-wheel span{display:none} .top .brand>span{display:none} }
+  /* смуга прокрутки в кольорах сайту, а не сіра віндовсна */
+  html{scrollbar-color:#B9C3B4 #E4E8E1}
