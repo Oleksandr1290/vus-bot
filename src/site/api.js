@@ -191,16 +191,17 @@ async function submitFromSite(env, request, u) {
         if (price.startsWith('r:')) price = `s:${price.split(':').filter(Boolean)[1] || price.split(':')[2]}`;
       }
     }
-    const parts = [];
-    if (f('tg') === '1' && u.username) parts.push('@' + u.username);
-    const phone = f('phone');
-    if (phone) {
-      if (!/^\+?[\d\s()\-]{7,20}$/.test(phone)) return fail('phone');
-      parts.push(phone);
-    }
-    if (!parts.length) return fail('contact');
-    contact = parts.join(' · ');
   }
+  // A contact is required for every ad, a ready-made text too.
+  const parts = [];
+  if (f('tg') === '1' && u.username) parts.push('@' + u.username);
+  const phone = f('phone');
+  if (phone) {
+    if (!/^\+?[\d\s()\-]{7,20}$/.test(phone)) return fail('phone');
+    parts.push(phone);
+  }
+  if (!parts.length) return fail('contact');
+  contact = parts.join(' · ');
 
   if (!old) {
     const cl = await contactLimit(env, u, contactKeys(env, contact, title, body), (await limitsFor(env, u)).lv);

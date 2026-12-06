@@ -493,7 +493,7 @@ export function buildPost(ad, env, opts = {}) {
     (opts.album && ad.id ? `\n⚠️ <a href="https://t.me/${bot}?start=report_${ad.id}">Поскаржитися</a>` : '');
 
   // Ready-made text from the author.
-  if (ad.kind === 'free') return `${tags}\n\n${esc(ad.body)}\n\n${footer}`;
+  if (ad.kind === 'free') return `${tags}\n\n${esc(ad.body)}\n\n` + (ad.contact ? `📞 Контакт: ${esc(ad.contact)}\n\n` : '') + footer;
 
   const price = priceText(ad.price);
   const label = (cat && cat.pl && cat.pl.ua) || 'Ціна';

@@ -1,6 +1,6 @@
 // Data helpers for the website: active ads, counters, exchange rates, ordering.
 
-import { tg, now, DAY, getSetting, setSetting, groupId, levelOf, ensurePubIds } from '../common.js';
+import { tg, now, DAY, getSetting, setSetting, groupId, levelOf, ensurePubIds, tagList } from '../common.js';
 import { COUNTRIES, CATEGORIES, categoryByKey, priceText, subcatsOf, subcatByKey } from '../data.js';
 
 // Country → currency for the "≈ in local money" hint (rates from the National Bank of Ukraine).
@@ -100,7 +100,7 @@ export function publicAd(ad, inviteCount = 0) {
   const photos = JSON.parse(ad.photos || '[]');
   const free = ad.kind === 'free';
   return {
-    id: ad.id, sub: subcatByKey(ad.category, ad.subcat) ? ad.subcat : 'other', no: '#' + String(ad.id).padStart(8, '0'), tags: String(ad.tags || '').split(',').filter(Boolean), cat: ad.category, country: ad.country, cc: c ? c.code : null, city: ad.city,
+    id: ad.id, sub: subcatByKey(ad.category, ad.subcat) ? ad.subcat : 'other', no: '#' + String(ad.id).padStart(8, '0'), tags: tagList(ad), cat: ad.category, country: ad.country, cc: c ? c.code : null, city: ad.city,
     title: maskPhones(free ? firstLine(ad.body).slice(0, 90) : ad.title),
     text: maskPhones(ad.body || ''), free,
     price: free ? '' : (priceText(ad.price) || ''), ...priceNums(free ? '' : ad.price),
@@ -108,7 +108,7 @@ export function publicAd(ad, inviteCount = 0) {
     star: !!ad.star, boost: inviteCount, views: ad.views || 0,
     team: ad.team_mark == null ? null : String(ad.team_mark), // '' = команда ВУС, інакше місто/країна куратора
     photos: photos.map((p) => `/img/${encodeURIComponent(p)}`),
-    hasContact: (!free && !!ad.contact) || PHONE_IN_TEXT.test(`${ad.title} ${ad.body}`) || tgContacts(`${ad.title} ${ad.body}`).length > 0, exp: ad.expires_at,
+    hasContact: !!ad.contact || PHONE_IN_TEXT.test(`${ad.title} ${ad.body}`) || tgContacts(`${ad.title} ${ad.body}`).length > 0, exp: ad.expires_at,
     // Author: public id + first name only (no @username, no Telegram id).
     au: ad.au_pid ? { id: ad.au_pid, name: String(ad.au_name || '').slice(0, 40) } : null,
     ver: !!ad.au_ver, noPrepay: !!ad.no_prepay,

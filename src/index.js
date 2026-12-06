@@ -263,7 +263,7 @@ async function onMenu(env, user, key) {
 // ───────────────────────────── ad form ─────────────────────────────
 
 const FORM_STEPS = ['mode', 'country', 'city', 'cat', 'subcat', 'title', 'body', 'price', 'photos', 'contact', 'site', 'map', 'prepay', 'preview'];
-const FREE_STEPS = ['mode', 'country', 'city', 'cat', 'subcat', 'free', 'site', 'map', 'prepay', 'preview'];
+const FREE_STEPS = ['mode', 'country', 'city', 'cat', 'subcat', 'free', 'contact', 'site', 'map', 'prepay', 'preview'];
 
 function stepsFor(data) {
   if (data.mode === 'free') return FREE_STEPS;
@@ -278,6 +278,7 @@ function nextStep(step, data) {
 
 function prevStep(step, data) {
   if (step === 'country_text') return 'country';
+  if (step === 'tags') return 'contact';
   if (step === 'mapaddr') return 'map';
   if (step === 'prepay') return data.onSite ? 'map' : 'site'; // the map question is only for ads on the website
   if (step === 'city') return data.countryCode === 'XX' ? 'country_text' : 'country';
@@ -328,6 +329,21 @@ function contactKeyboard(L, user, data) {
   if (data.useTg || data.phone || data.contactText) rows.push([{ text: t(L, 'contact_done'), callback_data: 'ad:ct:ok' }]);
   rows.push(navRow(L));
   return { inline_keyboard: rows };
+}
+
+// Ready-made text: suggest the phone / own @nick found in the text as the contact (once).
+const PHONE_IN_FREE = /\+?\d[\d\s().\-]{7,18}\d/g;
+function prefillContact(user, data) {
+  if (data.mode !== 'free' || data.ctPre) return false;
+  data.ctPre = true;
+  const text = String(data.freeText || '');
+  let found = false;
+  if (!data.phone) {
+    const ph = (text.match(PHONE_IN_FREE) || []).find((m) => m.replace(/\D/g, '').length >= 9);
+    if (ph) { data.phone = ph.trim(); found = true; }
+  }
+  if (user.username && !data.useTg && new RegExp(`@${user.username}\\b`, 'i').test(text)) { data.useTg = true; found = true; }
+  return found;
 }
 
 function composeContact(user, data) {
@@ -391,8 +407,11 @@ async function promptStep(env, user, step, data) {
         : [{ text: t(L, 'photos_none'), callback_data: 'ad:ph:none' }];
       return send(env, user.id, t(L, 'ask_photos'), kb([row]));
     }
-    case 'contact':
-      return send(env, user.id, t(L, 'ask_contact'), { reply_markup: contactKeyboard(L, user, data) });
+    case 'contact': {
+      const found = prefillContact(user, data);
+      if (found) await setSession(env, user.id, 'ad:contact', data);
+      return send(env, user.id, t(L, data.mode === 'free' ? (found ? 'ask_contact_found' : 'ask_contact_free') : 'ask_contact'), { reply_markup: contactKeyboard(L, user, data) });
+    }
     case 'tags':
       return send(env, user.id, t(L, 'ask_tags'), { parse_mode: 'HTML', ...kb([[{ text: t(L, 'tags_skip'), callback_data: 'ad:tg:skip' }]]) });
     case 'site':
@@ -432,7 +451,7 @@ function draftToAd(user, d) {
     body: free ? d.freeText : d.body,
     price: free ? 'none' : (d.price || 'none'),
     photos: JSON.stringify(d.photos || []),
-    contact: free ? '' : composeContact(user, d),
+    contact: composeContact(user, d),
     on_site: d.onSite ? 1 : 0,
     tags: d.tags || '',
     no_prepay: d.noPrepay ? 1 : 0,
@@ -504,6 +523,9 @@ async function onAdInput(env, user, session, msg) {
       return onFreeInput(env, user, session, msg);
     case 'tags': {
       const tags = normTags(text);
+      if ((text.match(/\d/g) || []).length >= 7 && tags.length < text.split(',').filter((x) => x.trim()).length) {
+        return send(env, user.id, t(L, 'err_tags_phone'));
+      }
       if (!tags.length) return send(env, user.id, t(L, 'err_tags'));
       data.tags = tags.join(',');
       await send(env, user.id, t(L, 'tags_saved', { tags: tags.map((x) => '#' + x).join(' ') }));
@@ -548,7 +570,7 @@ async function onFreeInput(env, user, session, msg) {
     }
     if (caption) {
       const s = await getSession(env, user.id);
-      return goStep(env, user, 'tags', s.data);
+      return goStep(env, user, 'contact', s.data);
     }
     return send(env, user.id, t(L, 'free_need_text'), { reply_markup: { inline_keyboard: [navRow(L)] } });
   }
@@ -556,7 +578,7 @@ async function onFreeInput(env, user, session, msg) {
   if (!caption) return send(env, user.id, t(L, 'err_text'));
   const s = await getSession(env, user.id);
   s.data.freeText = caption;
-  return goStep(env, user, 'tags', s.data);
+  return goStep(env, user, 'contact', s.data);
 }
 
 const BUTTON_STATE = { m: 'mode', c: 'country', ci: 'city', cat: 'cat', sc: 'subcat', pr: 'price', ph: 'photos', ct: 'contact', fr: 'free', tg: 'tags', site: 'site', mp: 'map', pp: 'prepay', sub: 'preview', redo: 'preview' };
@@ -625,7 +647,7 @@ async function onAdButton(env, user, cq, parts) {
       }
       data.contact = composeContact(user, data);
       return goStep(env, user, 'tags', data);
-    case 'fr': return goStep(env, user, 'tags', data);
+    case 'fr': return goStep(env, user, 'contact', data);
     case 'tg': data.tags = ''; return goStep(env, user, 'site', data);
     case 'site': data.onSite = parts[2] === '1'; if (!data.onSite) data.mapMode = null; return goStep(env, user, data.onSite ? 'map' : 'prepay', data);
     case 'mp':

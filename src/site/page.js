@@ -6,7 +6,7 @@ import { tt } from './i18n.js';
 import { DOCS } from './docs.js';
 import { CURRENCY, cityLatin, slug } from './data.js';
 
-export const ASSET_VERSION = '33';
+export const ASSET_VERSION = '34';
 
 const catName = (lang, key) => { const c = categoryByKey(key); return c ? (c[lang] || c.ua).replace(/^\S+\s/, '') : key; };
 const subName = (lang, cat, sub) => { const s = subcatByKey(cat, sub); return s ? (s[lang] || s.ua) : ''; };
@@ -45,6 +45,9 @@ const badgesLine = (lang, ad, np = false) => {
   return inner ? `<p class="team-line">${inner}</p>` : '';
 };
 
+// Line under the title. A ready-made text uses its first line as the title, so the card shows the next one.
+const cardLine = (ad) => (ad.text.split('\n').filter((x) => x.trim())[ad.free ? 1 : 0] || '').slice(0, 220);
+
 export function cardHtml(lang, ad, fx) {
   const tabs = ad.hasContact ? `<div class="tabs">${Array.from({ length: 5 }, () => `<button type="button" aria-label="${tt(lang, 'tab')}">${tt(lang, 'tab_s')}</button>`).join('')}</div>` : '';
   const thumb = ad.photos.length ? `<div class="thumb"><img class="bg" src="${ad.photos[0]}" alt="" aria-hidden="true" loading="lazy"><img class="fg" src="${ad.photos[0]}" alt="" loading="lazy"><small>📷 ${ad.photos.length}</small></div>` : '';
@@ -53,7 +56,7 @@ export function cardHtml(lang, ad, fx) {
     <p class="where"><b>${esc(ad.city)}</b>, ${esc(countryName(lang, ad.country))} · ${esc(kindName(lang, ad))}</p>
     <h4>${ad.h < 24 ? `<span class="new">${tt(lang, 'newb')}</span>` : ''}<a href="/ad/${ad.id}">${esc(ad.title)}</a></h4>
     ${ad.price ? `<p class="price">${esc(ad.price)}${approxHtml(ad, fx)}</p>` : ''}
-    <p class="text">${esc((ad.text.split('\n').find((x) => x.trim()) || '').slice(0, 220))}</p>${tagLinks}${badgesLine(lang, ad)}
+    <p class="text">${esc(cardLine(ad))}</p>${tagLinks}${badgesLine(lang, ad)}
     <div class="meta"><span>${ago(lang, ad.h)} · <span class="views">👁 ${ad.views}</span></span>${ad.star ? `<span class="badge">${tt(lang, 'star')}</span>` : ''}</div>
     ${ad.hasContact ? `<p class="contact" aria-live="polite"></p>` : ''}${tabs}
   </article>`;

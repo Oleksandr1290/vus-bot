@@ -57,7 +57,7 @@ function card(ad) {
   var tabs = '';
   if (ad.hasContact) { tabs = '<div class="tabs">'; for (var i = 0; i < 5; i++) tabs += '<button type="button" aria-label="' + tr('tab') + '">' + tr('tab_s') + '</button>'; tabs += '</div>'; }
   var thumb = ad.photos.length ? '<div class="thumb"><img class="bg" src="' + ad.photos[0] + '" alt="" aria-hidden="true" loading="lazy"><img class="fg" src="' + ad.photos[0] + '" alt="" loading="lazy"><small>📷 ' + ad.photos.length + '</small></div>' : '';
-  var line = (ad.text.split('\n').filter(function (x) { return x.trim(); })[0] || '').slice(0, 220);
+  var line = (ad.text.split('\n').filter(function (x) { return x.trim(); })[ad.free ? 1 : 0] || '').slice(0, 220);
   var tags = ad.tags && ad.tags.length ? '<p class="tags">' + ad.tags.map(function (x) { return '<a href="/?tag=' + encodeURIComponent(x) + '" data-tag="' + esc(x) + '">#' + esc(x) + '</a>'; }).join('') + '</p>' : '';
   var del = state.me && state.me.owner ? '<button type="button" class="own-del" data-owndel="' + ad.id + '" title="' + tr('del_q_owner') + '">🗑</button>' : '';
   return '<article class="ad' + (ad.star ? ' star' : '') + '" data-id="' + ad.id + '"><span class="no">' + ad.no + '</span>' + del + thumb +
@@ -278,14 +278,16 @@ function drawPost() {
         : '<label>' + tr('f_price') + '<input type="text" name="price" inputmode="numeric" placeholder="1 500"></label>';
       price += '<label class="tick' + (cat.price === 'range' ? ' full' : '') + '" style="align-self:end"><input type="checkbox" name="neg" value="1"> ' + tr('f_neg') + '</label>';
     }
+    // A contact is required in both modes.
+    var contactBlock = '<div class="full"><b style="font-size:14px">' + tr('f_contact') + ' *</b><div class="toggles" style="margin-top:6px">' +
+        '<button type="button" class="toggle" data-ct="tg" aria-pressed="' + state.contacts.tg + '">' + tr('f_tg') + (state.contacts.tg && state.me.nick ? ' · @' + esc(state.me.nick) : '') + '</button>' +
+        '<button type="button" class="toggle" data-ct="ph" aria-pressed="' + state.contacts.ph + '">' + tr('f_phone') + '</button></div></div>' +
+        '<label class="full" id="f-phone-wrap"' + (state.contacts.ph ? '' : ' hidden') + '>' + tr('f_phone') + '<input type="tel" name="phone" placeholder="' + tr('f_phone_ph') + '"></label>';
     var fields = state.mode === 'form'
       ? '<label class="full">' + tr('f_title') + '<input type="text" name="title" maxlength="80" placeholder="' + tr('f_title_ph') + '" value="' + esc(e && e.raw.kind !== 'free' ? e.raw.title : '') + '"></label>' +
         '<label class="full">' + tr('f_text') + '<textarea name="text" placeholder="' + tr('f_text_ph') + '">' + esc(e && e.raw.kind !== 'free' ? e.raw.body : '') + '</textarea></label>' + price +
-        '<div class="full"><b style="font-size:14px">' + tr('f_contact') + '</b><div class="toggles" style="margin-top:6px">' +
-        '<button type="button" class="toggle" data-ct="tg" aria-pressed="' + state.contacts.tg + '">' + tr('f_tg') + (state.contacts.tg && state.me.nick ? ' · @' + esc(state.me.nick) : '') + '</button>' +
-        '<button type="button" class="toggle" data-ct="ph" aria-pressed="' + state.contacts.ph + '">' + tr('f_phone') + '</button></div></div>' +
-        (state.contacts.ph ? '<label class="full">' + tr('f_phone') + '<input type="tel" name="phone" placeholder="' + tr('f_phone_ph') + '"></label>' : '')
-      : '<label class="full">' + tr('mode_free') + '<textarea name="text" style="min-height:180px" placeholder="' + tr('f_free_ph') + '">' + esc(e && e.raw.kind === 'free' ? e.raw.body : '') + '</textarea></label>';
+        contactBlock
+      : '<label class="full">' + tr('mode_free') + '<textarea name="text" style="min-height:180px" placeholder="' + tr('f_free_ph') + '">' + esc(e && e.raw.kind === 'free' ? e.raw.body : '') + '</textarea></label>' + contactBlock;
     body = limitLine() +
       '<div class="seg" role="group" style="margin-bottom:18px"><button type="button" data-mode="form" aria-pressed="' + (state.mode === 'form') + '">' + tr('mode_form') + '</button><button type="button" data-mode="free" aria-pressed="' + (state.mode === 'free') + '">' + tr('mode_free') + '</button></div>' +
       '<form id="post-form" class="f">' +
@@ -342,9 +344,13 @@ function submitPost() {
   fd.set('subcat', state.psub);
   var text = (fd.get('text') || '').trim();
   if (state.mode === 'form') {
-    if (!(fd.get('title') || '').trim() || !text || !(state.contacts.tg || state.contacts.ph) || !fd.get('city')) { err.textContent = tr('f_need'); err.hidden = false; return; }
-    if (state.contacts.tg && !state.me.nick && !(fd.get('phone') || '').trim()) { err.textContent = tr('f_nonick'); err.hidden = false; return; }
+    if (!(fd.get('title') || '').trim() || !text || !fd.get('city')) { err.textContent = tr('f_need'); err.hidden = false; return; }
   } else if (text.length < 10) { err.textContent = tr('f_need'); err.hidden = false; return; }
+  if (!state.contacts.ph) fd.delete('phone');
+  var phoneVal = (fd.get('phone') || '').trim();
+  if (!((state.contacts.tg && state.me.nick) || (state.contacts.ph && phoneVal))) {
+    err.textContent = state.contacts.tg && !state.me.nick ? tr('f_nonick') : tr('err_contact'); err.hidden = false; return;
+  }
   var btn = $('send'); btn.disabled = true; btn.textContent = tr('sending');
   api('/api/ads', { form: fd }).then(function (r) {
     btn.disabled = false; btn.textContent = tr('send');
@@ -354,7 +360,7 @@ function submitPost() {
     if (e === 'auth') { state.me = null; state.step = 0; renderAuth(); drawPost(); return; }
     if (e === 'subcat') { err.textContent = tr('f_sub_need'); err.hidden = false; return; }
     if (e === 'prepay') { err.textContent = tr('f_noprepay_need'); err.hidden = false; return; }
-    err.textContent = e === 'phone' ? tr('err_phone') : e === 'photo_big' ? tr('err_big') : e === 'limit_day' ? tr('limit_none', { n: Math.max(1, Math.ceil(((r.nextAt || 0) * 1000 - Date.now()) / 3600000)) })
+    err.textContent = e === 'phone' ? tr('err_phone') : e === 'contact' ? tr('err_contact') : e === 'photo_big' ? tr('err_big') : e === 'limit_day' ? tr('limit_none', { n: Math.max(1, Math.ceil(((r.nextAt || 0) * 1000 - Date.now()) / 3600000)) })
       : e === 'limit_active' ? tr('limit_active', { n: r.active })
       : e === 'limit_contact_day' ? tr('limit_contact_day', { n: r.n }) : e === 'limit_contact_active' ? tr('limit_contact_active', { n: r.n }) : e === 'text' || e === 'contact' || e === 'fields' ? tr('f_need') : tr('err');
     err.hidden = false;
@@ -561,7 +567,15 @@ document.addEventListener('click', function (e) {
   var md = t.closest('[data-mode]');
   if (md) { state.mode = md.getAttribute('data-mode'); drawPost(); return; }
   var tg = t.closest('[data-ct]');
-  if (tg) { var k = tg.getAttribute('data-ct'); state.contacts[k] = !state.contacts[k]; drawPost(); return; }
+  if (tg) {
+    // Toggle in place: redrawing the form would wipe the text and photos already entered.
+    var k = tg.getAttribute('data-ct'); state.contacts[k] = !state.contacts[k];
+    tg.setAttribute('aria-pressed', String(state.contacts[k]));
+    if (k === 'tg') tg.textContent = tr('f_tg') + (state.contacts.tg && state.me && state.me.nick ? ' · @' + state.me.nick : '');
+    var pw = $('f-phone-wrap');
+    if (k === 'ph' && pw) { pw.hidden = !state.contacts.ph; if (!pw.hidden) pw.querySelector('input').focus(); }
+    return;
+  }
   if (t.closest('[data-notify]') || t.closest('#notify')) { openNotify(); return; }
   if (t.closest('[data-idea]')) { e.preventDefault(); openIdea(); return; }
   if (t.closest('[data-thanks]')) { e.preventDefault(); openThanks(); return; }
