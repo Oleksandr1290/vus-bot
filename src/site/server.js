@@ -117,7 +117,7 @@ export async function handleSite(request, env, ctx) {
     const u = await currentUser(env, request);
     if (!u || !u.isOwner) return page(adPage(env, { lang, ad: null, donate }), 404);
     const adId = Number(url.searchParams.get('ad')) || null;
-    const tab = ['queue', 'reports', 'suspects', 'wheel', 'raffle', 'newyear', 'find', 'stats'].includes(url.searchParams.get('tab')) ? url.searchParams.get('tab') : null;
+    const tab = ['queue', 'reports', 'suspects', 'wheel', 'raffle', 'newyear', 'content', 'find', 'stats'].includes(url.searchParams.get('tab')) ? url.searchParams.get('tab') : null;
     return html(adminPage(env, { lang, adId, tab }));
   }
 

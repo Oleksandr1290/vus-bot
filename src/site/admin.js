@@ -12,6 +12,7 @@ import { chances, setChances, fund, addFund, sectors, decidePaid, unpin, weekSum
 import { getCfg, setCfg, bumpAd, restoreAd } from '../common.js';
 import { nyGet, nySet, nyActive, nySeason } from './newyear.js';
 import { raffleAdmin, createRaffle, endRaffle, activeRaffle, unshadow, updateRaffle } from '../raffle.js';
+import { contentImport, contentList, contentDay, contentDone } from './content.js';
 
 const REASONS = ['spam', 'forbidden', 'incomplete', 'duplicate', 'rules'];
 
@@ -129,6 +130,15 @@ export async function handleAdmin(env, request, path, owner, json, fail) {
     else await env.DB.prepare("UPDATE wheel_coupons SET status = 'new', ad_id = NULL WHERE id = ?").bind(c.id).run();
     return json({ ok: true, msg: 'Відкріплено' });
   }
+
+  // 🎬 Content plan (owner only, like the whole admin API)
+  if (path === '/api/admin/content') return json({ ok: true, days: await contentList(env) });
+  if (path === '/api/admin/content/day') {
+    const d = await contentDay(env, new URL(request.url).searchParams.get('d'));
+    return d ? json({ ok: true, day: d }) : json({ ok: false, msg: 'День не знайдено' });
+  }
+  if (path === '/api/admin/content/import' && method === 'POST') return json(await contentImport(env, await body()));
+  if (path === '/api/admin/content/done' && method === 'POST') { const b = await body(); return json(await contentDone(env, String(b.d || ''), !!b.done)); }
 
   // 🎁 Premium raffle
   if (path === '/api/admin/raffle') return json({ ok: true, ...(await raffleAdmin(env)) });
